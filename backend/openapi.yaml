@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: NomadStay API
-  version: 0.1.0
-  description: Каталог жилья. Все суммы указаны в USD
+  version: 0.2.0
+  description: Каталог и тестовое бронирование. Все суммы указаны в USD
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -84,7 +84,106 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/bookings:
+    post:
+      summary: Зарезервировать номер на 15 минут
+      description: Повтор с тем же ключом и теми же данными возвращает ту же бронь с её текущим статусом
+      security:
+        - demoToken: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingRequest"
+            example:
+              room_id: 20000000-0000-4000-8000-000000000001
+              check_in: "2027-02-01"
+              check_out: "2027-02-04"
+              guests: 2
+      responses:
+        "200":
+          $ref: "#/components/responses/Booking"
+        "201":
+          description: Создан новый резерв
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          $ref: "#/components/responses/BookingConflict"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/bookings/{booking_id}:
+    parameters:
+      - $ref: "#/components/parameters/BookingID"
+    get:
+      summary: Получить текущий статус своей брони
+      security:
+        - demoToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/bookings/{booking_id}/demo-payment:
+    parameters:
+      - $ref: "#/components/parameters/BookingID"
+    post:
+      summary: Имитировать результат оплаты своей брони
+      description: Успех подтверждает бронь, отказ освобождает номер. Повтор того же исхода возвращает текущий статус
+      security:
+        - demoToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome]
+              properties:
+                outcome: {type: string, enum: [success, failure]}
+      responses:
+        "200":
+          $ref: "#/components/responses/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          $ref: "#/components/responses/BookingConflict"
+        "500":
+          $ref: "#/components/responses/ServerError"
 components:
+  securitySchemes:
+    demoToken:
+      type: http
+      scheme: bearer
+      description: Токен тестового пользователя из конфигурации сервера
+  parameters:
+    BookingID:
+      in: path
+      name: booking_id
+      required: true
+      schema: {type: string, format: uuid}
   responses:
     BadRequest:
       description: Некорректный запрос
@@ -92,6 +191,30 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Требуется действующий токен тестового пользователя
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BookingNotFound:
+      description: Номер или бронь не найдены, либо бронь принадлежит другому пользователю
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BookingConflict:
+      description: Номер недоступен, ключ уже использован для другого запроса или бронь не принимает этот исход оплаты
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Booking:
+      description: Бронь с текущим статусом и зафиксированной ценой
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Booking"
     ServerError:
       description: Не удалось выполнить операцию
       content:
@@ -198,6 +321,29 @@ components:
           type: number
           description: Возвратный депозит, показывается отдельно от стоимости проживания
           example: 50
+    BookingRequest:
+      type: object
+      additionalProperties: false
+      required: [room_id, check_in, check_out, guests]
+      properties:
+        room_id: {type: string, format: uuid}
+        check_in: {type: string, format: date}
+        check_out: {type: string, format: date}
+        guests: {type: integer, minimum: 1}
+    Booking:
+      type: object
+      required: [booking_id, room_id, check_in, check_out, guests, status, hold_expires_at, currency, pricing]
+      properties:
+        booking_id: {type: string, format: uuid}
+        room_id: {type: string, format: uuid}
+        check_in: {type: string, format: date}
+        check_out: {type: string, format: date}
+        guests: {type: integer, minimum: 1}
+        status: {type: string, enum: [pending_payment, confirmed, payment_failed, expired]}
+        hold_expires_at: {type: string, format: date-time}
+        currency: {type: string, enum: [USD]}
+        pricing:
+          $ref: "#/components/schemas/Pricing"
     Error:
       type: object
       required: [error]

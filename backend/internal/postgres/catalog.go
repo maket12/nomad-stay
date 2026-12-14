@@ -15,6 +15,15 @@ AND (
       AND availability.night >= $1::date
       AND availability.night < $2::date
 ) = ($2::date - $1::date)
+AND NOT EXISTS (
+    SELECT 1
+    FROM bookings AS b
+    WHERE b.room_id = r.id
+      AND b.check_in < $2::date
+      AND b.check_out > $1::date
+      AND b.status IN ('pending_payment', 'confirmed')
+      AND (b.status = 'confirmed' OR b.hold_expires_at > statement_timestamp())
+)
 `
 
 const catalogQuery = `

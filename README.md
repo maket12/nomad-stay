@@ -2,7 +2,7 @@
 
 Мобильное приложение для поиска жилья для удалённой работы. Цель проекта и состав первой демоверсии описаны в [VISION.md](VISION.md)
 
-В этой ветке есть Go API каталога, схема PostgreSQL и демонстрационные объекты в Хошимине. У объектов в тестовых данных стоит `is_demo: true`
+В этой ветке есть Go API каталога и тестового бронирования, схема PostgreSQL и демонстрационные объекты в Хошимине. У объектов в тестовых данных стоит `is_demo: true`
 
 ## Локальный запуск
 
@@ -10,22 +10,24 @@
 
 ```powershell
 docker compose up -d --wait db
-docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/seed.sql
+docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/002_bookings.sql -f /sql/seed.sql
 cd backend
+$env:NOMADSTAY_DEMO_TOKEN_1 = 'local-demo-user-one'
+$env:NOMADSTAY_DEMO_TOKEN_2 = 'local-demo-user-two'
 go run ./cmd/server
 ```
 
-SQL-файлы можно применить повторно с сохранением данных. База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
+SQL-файлы можно применить повторно с сохранением данных. Для уже работающего каталога примените миграцию `002_bookings.sql` перед запуском новой версии сервера. База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
 
 Сервер по умолчанию слушает `http://127.0.0.1:8080`. Для другой базы задайте `DATABASE_URL`, для другого адреса сервера - `HTTP_ADDR`. Пароль `nomadstay` относится к локальному окружению из Compose
 
 ## Устройство бэкенда
 
 - `backend/cmd/server` - читает конфигурацию, подключает PostgreSQL, собирает и запускает приложение
-- `backend/internal/httpapi` - маршруты, HTTP-запросы и JSON-ответы
-- `backend/internal/service` - сценарии поиска и проверки входных данных
+- `backend/internal/httpapi` - маршруты, проверка токенов, HTTP-запросы и JSON-ответы
+- `backend/internal/service` - сценарии поиска и бронирования, проверка входных данных и правила выбора жилья
 - `backend/internal/domain` - модели, расчёт цены и правила дат проживания
-- `backend/internal/postgres` - запросы к каталогу и проверка доступности номеров. Миграции лежат в `backend/sql`
+- `backend/internal/postgres` - запросы, транзакции и блокировки номеров. Миграции лежат в `backend/sql`
 
 HTTP-обработчики вызывают сервисы. Сервисы описывают, какие операции им нужны от базы, а пакет `postgres` реализует эти операции
 
@@ -56,6 +58,33 @@ Invoke-RestMethod "http://127.0.0.1:8080/api/v1/properties/${propertyId}?check_i
 
 Демоданные покрывают ночи с 1 января по 28 февраля 2027 года. Если объект есть, а подходящих номеров на выбранные даты нет, карточка возвращает пустой список `rooms`. При фильтре по Wi-Fi объект без замера не попадает в выдачу
 
+## Проверка бронирования
+
+Для действий с бронью передайте токен одного из двух тестовых пользователей из настроек сервера. При повторе запроса бронирования используйте тот же `Idempotency-Key` и те же данные. Для нового бронирования сгенерируйте новый ключ
+
+```powershell
+$owner = @{Authorization = 'Bearer local-demo-user-one'}
+$headers = $owner.Clone()
+$headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$request = @{
+    room_id = '20000000-0000-4000-8000-000000000001'
+    check_in = '2027-02-01'
+    check_out = '2027-02-04'
+    guests = 2
+}
+$booking = Invoke-RestMethod -Method Post `
+    -Uri http://127.0.0.1:8080/api/v1/bookings `
+    -Headers $headers -ContentType 'application/json' -Body ($request | ConvertTo-Json)
+$bookingUrl = "http://127.0.0.1:8080/api/v1/bookings/$($booking.booking_id)"
+Invoke-RestMethod -Uri $bookingUrl -Headers $owner
+Invoke-RestMethod -Method Post -Uri "$bookingUrl/demo-payment" `
+    -Headers $owner -ContentType 'application/json' -Body '{"outcome":"success"}'
+```
+
+До оплаты номер удерживается 15 минут. Успешная имитация оплаты подтверждает бронь, `failure` сразу освобождает номер. Повтор того же исхода возвращает текущий статус. Подтверждение после истечения резерва отклоняется
+
+Поля и примеры запросов описаны в [OpenAPI](backend/openapi.yaml)
+
 ## Тесты
 
 Из папки `backend`
@@ -69,5 +98,5 @@ go vet ./...
 
 ```powershell
 $env:NOMADSTAY_TEST_DATABASE_URL = 'postgres://nomadstay:nomadstay@127.0.0.1:5432/nomadstay?sslmode=disable'
-go test -count=1 -run 'TestCatalogWithPostgres' ./...
+go test -count=1 -run 'Test(Catalog|Bookings)WithPostgres' ./...
 ```

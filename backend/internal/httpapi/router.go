@@ -14,14 +14,18 @@ import (
 
 var uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
-func NewRouter(catalog *service.Catalog) http.Handler {
+func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1, demoToken2 string) http.Handler {
 	catalogAPI := catalogHandler{catalog: catalog}
+	bookingAPI := bookingHandler{bookings: bookings, demoToken1: demoToken1, demoToken2: demoToken2}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	router.HandleFunc("POST /api/v1/properties/search", catalogAPI.search)
 	router.HandleFunc("GET /api/v1/properties/{property_id}", catalogAPI.details)
+	router.HandleFunc("POST /api/v1/bookings", bookingAPI.withDemoUser(bookingAPI.create))
+	router.HandleFunc("GET /api/v1/bookings/{booking_id}", bookingAPI.withDemoUser(bookingAPI.get))
+	router.HandleFunc("POST /api/v1/bookings/{booking_id}/demo-payment", bookingAPI.withDemoUser(bookingAPI.demoPayment))
 	return router
 }
 
@@ -36,8 +40,10 @@ func writeServiceError(w http.ResponseWriter, err error, message string) {
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, invalid.Error())
-	case errors.Is(err, domain.ErrPropertyNotFound):
+	case errors.Is(err, domain.ErrPropertyNotFound), errors.Is(err, domain.ErrRoomNotFound), errors.Is(err, domain.ErrBookingNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, domain.ErrRoomUnavailable), errors.Is(err, domain.ErrIdempotencyConflict), errors.Is(err, domain.ErrPaymentState):
+		writeError(w, http.StatusConflict, err.Error())
 	default:
 		log.Printf("%s: %v", message, err)
 		writeError(w, http.StatusInternalServerError, message)
