@@ -1,0 +1,203 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../catalog_api.dart';
+import '../catalog_models.dart';
+import 'catalog_widgets.dart';
+import 'results_page.dart';
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key, required this.api});
+
+  final CatalogApi api;
+
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _form = GlobalKey<FormState>();
+  final _city = TextEditingController(text: 'Хошимин');
+  final _guests = TextEditingController(text: '2');
+  final _budget = TextEditingController();
+  final _wifi = TextEditingController();
+  var _dates = DateTimeRange(
+    start: DateTime(2027, 1, 15),
+    end: DateTime(2027, 1, 25),
+  );
+  var _needsWorkspace = false;
+  var _invalidDates = false;
+
+  double? get _maxTotal =>
+      double.tryParse(_budget.text.replaceAll(',', '.').trim());
+  int? get _minWifi => int.tryParse(_wifi.text.trim());
+
+  @override
+  void dispose() {
+    _city.dispose();
+    _guests.dispose();
+    _budget.dispose();
+    _wifi.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectDates() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final firstDemoDate = DateTime(2027, 1, 1);
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: today.isBefore(firstDemoDate) ? today : firstDemoDate,
+      lastDate: DateTime(today.year + 2, 12, 31),
+      initialDateRange: _dates,
+      helpText: 'Даты проживания',
+    );
+    if (!mounted || selected == null) {
+      return;
+    }
+    setState(() {
+      _dates = selected;
+      _invalidDates = false;
+    });
+  }
+
+  void _search() {
+    if (!_form.currentState!.validate()) {
+      return;
+    }
+    if (!_dates.end.isAfter(_dates.start)) {
+      setState(() => _invalidDates = true);
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    final city = _city.text.trim();
+    final query = SearchQuery(
+      city: city.toLowerCase() == 'хошимин' ? 'Ho Chi Minh City' : city,
+      checkIn: _dates.start,
+      checkOut: _dates.end,
+      guests: int.parse(_guests.text.trim()),
+      maxTotalPrice: _maxTotal,
+      minWifiMbps: _minWifi,
+      hasVerifiedWorkspace: _needsWorkspace,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResultsPage(api: widget.api, query: query),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('NomadStay')),
+      body: Form(
+        key: _form,
+        child: CatalogBody(
+          children: [
+            Text(
+              'Жильё для работы',
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text('Демокаталог жилья в Хошимине'),
+            const SizedBox(height: 24),
+            TextFormField(
+              controller: _city,
+              decoration: const InputDecoration(
+                labelText: 'Город',
+                prefixIcon: Icon(Icons.location_on_outlined),
+              ),
+              textCapitalization: TextCapitalization.words,
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Укажите город'
+                  : null,
+            ),
+            const SizedBox(height: 16),
+            Text('Даты проживания', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _selectDates,
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: Text(
+                '${dateLabel(_dates.start)} — ${dateLabel(_dates.end)}',
+              ),
+            ),
+            if (_invalidDates)
+              Text(
+                'Выберите дату выезда после даты заезда',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _guests,
+              decoration: const InputDecoration(labelText: 'Гостей'),
+              keyboardType: TextInputType.number,
+              validator: (value) => (int.tryParse(value?.trim() ?? '') ?? 0) < 1
+                  ? 'Укажите хотя бы одного гостя'
+                  : null,
+            ),
+            const SizedBox(height: 20),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _budget,
+                    decoration: const InputDecoration(
+                      labelText: 'Бюджет, USD',
+                      hintText: 'За весь срок',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final budget = _maxTotal;
+                      return budget == null || !budget.isFinite || budget < 0
+                          ? 'Укажите сумму'
+                          : null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _wifi,
+                    decoration: const InputDecoration(
+                      labelText: 'Wi-Fi, Мбит/с',
+                      hintText: 'От',
+                    ),
+                    keyboardType: TextInputType.number,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final speed = _minWifi;
+                      return speed == null || speed < 0
+                          ? 'Укажите скорость'
+                          : null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Нужно рабочее место'),
+              value: _needsWorkspace,
+              onChanged: (value) => setState(() => _needsWorkspace = value),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _search,
+              icon: const Icon(Icons.search_rounded),
+              label: const Text('Найти жильё'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
