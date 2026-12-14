@@ -1,0 +1,205 @@
+openapi: 3.0.3
+info:
+  title: NomadStay API
+  version: 0.1.0
+  description: Каталог жилья. Все суммы указаны в USD
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /health:
+    get:
+      summary: Проверить, отвечает ли сервер
+      responses:
+        "200":
+          description: Сервер отвечает
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, example: ok}
+  /api/v1/properties/search:
+    post:
+      summary: Найти объекты с доступными номерами
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchRequest"
+            example:
+              city: Ho Chi Minh City
+              check_in: "2027-01-15"
+              check_out: "2027-01-25"
+              guests: 2
+              filters:
+                max_total_price: 625
+                min_wifi_mbps: 50
+                has_verified_workspace: true
+      responses:
+        "200":
+          description: Результаты поиска. При отсутствии совпадений items содержит пустой список
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/properties/{property_id}:
+    get:
+      summary: Получить карточку объекта и доступные номера с ценами
+      parameters:
+        - in: path
+          name: property_id
+          required: true
+          schema: {type: string, format: uuid}
+        - in: query
+          name: check_in
+          required: true
+          schema: {type: string, format: date}
+        - in: query
+          name: check_out
+          required: true
+          schema: {type: string, format: date}
+        - in: query
+          name: guests
+          schema: {type: integer, minimum: 1, default: 1}
+      responses:
+        "200":
+          description: Карточка объекта. Если подходящих номеров нет, rooms содержит пустой список
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PropertyDetails"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Объект не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+components:
+  responses:
+    BadRequest:
+      description: Некорректный запрос
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServerError:
+      description: Не удалось выполнить операцию
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    SearchRequest:
+      type: object
+      additionalProperties: false
+      required: [city, check_in, check_out, guests]
+      properties:
+        city: {type: string, minLength: 1}
+        check_in: {type: string, format: date}
+        check_out: {type: string, format: date}
+        guests: {type: integer, minimum: 1}
+        currency: {type: string, enum: [USD], default: USD}
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            max_total_price: {type: number, minimum: 0}
+            min_wifi_mbps: {type: integer, minimum: 0}
+            has_verified_workspace: {type: boolean, default: false}
+    SearchResponse:
+      type: object
+      required: [meta, items]
+      properties:
+        meta:
+          type: object
+          required: [total_found, nights, currency]
+          properties:
+            total_found: {type: integer, minimum: 0}
+            nights: {type: integer, minimum: 1}
+            currency: {type: string, enum: [USD]}
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchItem"
+    Property:
+      type: object
+      required: [property_id, title, city, property_type, is_demo, nomad_metrics]
+      properties:
+        property_id: {type: string, format: uuid}
+        title: {type: string}
+        city: {type: string}
+        property_type: {type: string, enum: [hotel, apartment, coliving]}
+        is_demo: {type: boolean}
+        nomad_metrics:
+          $ref: "#/components/schemas/NomadMetrics"
+    PropertyDetails:
+      allOf:
+        - $ref: "#/components/schemas/Property"
+        - type: object
+          required: [description, rooms]
+          properties:
+            description: {type: string}
+            rooms:
+              type: array
+              items:
+                $ref: "#/components/schemas/Room"
+    SearchItem:
+      allOf:
+        - $ref: "#/components/schemas/Property"
+        - type: object
+          required: [room_id, pricing]
+          properties:
+            room_id: {type: string, format: uuid, description: Идентификатор самого дешёвого доступного номера}
+            pricing:
+              $ref: "#/components/schemas/Pricing"
+    Room:
+      type: object
+      required: [room_id, name, capacity, pricing]
+      properties:
+        room_id: {type: string, format: uuid}
+        name: {type: string}
+        capacity: {type: integer, minimum: 1}
+        pricing:
+          $ref: "#/components/schemas/Pricing"
+    NomadMetrics:
+      type: object
+      required: [wifi_download_mbps, last_verified_at, wifi_source, has_verified_workspace]
+      properties:
+        wifi_download_mbps: {type: integer, nullable: true}
+        last_verified_at: {type: string, format: date-time, nullable: true}
+        wifi_source: {type: string, nullable: true}
+        has_verified_workspace: {type: boolean, nullable: true}
+    Pricing:
+      type: object
+      required: [price_per_night, taxes_and_fees_total, final_total_price, payable_now, payable_at_property, refundable_deposit]
+      properties:
+        price_per_night: {type: number, example: 58}
+        taxes_and_fees_total: {type: number, example: 45}
+        final_total_price:
+          type: number
+          description: Стоимость проживания и обязательных сборов за весь срок
+          example: 625
+        payable_now: {type: number, example: 615}
+        payable_at_property:
+          type: number
+          description: Часть итоговой стоимости, которую нужно заплатить на месте
+          example: 10
+        refundable_deposit:
+          type: number
+          description: Возвратный депозит, показывается отдельно от стоимости проживания
+          example: 50
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
