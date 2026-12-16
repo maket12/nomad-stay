@@ -1,0 +1,23 @@
+# Local tooling
+AGENTS.md
+.agents/
+.codex/
+CODEX.md
+.claude/
+CLAUDE.md
+.cursor/
+.cursorrules
+.gemini/
+GEMINI.md
+.windsurf/
+.windsurfrules
+.continue/
+.aider*
+.opencode/
+opencode.json
+opencode.jsonc
+.mcp.json
+/.github/copilot-instructions.md
+/.github/agents/
+/.github/instructions/
+/.github/prompts/
