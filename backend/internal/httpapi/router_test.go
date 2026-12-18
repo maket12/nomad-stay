@@ -16,7 +16,7 @@ import (
 func testRouter(db *sql.DB) http.Handler {
 	store := postgres.NewStore(db)
 	return NewRouter(service.NewCatalog(store), service.NewBookings(store),
-		os.Getenv("NOMADSTAY_DEMO_TOKEN_1"), os.Getenv("NOMADSTAY_DEMO_TOKEN_2"))
+		os.Getenv("NOMADSTAY_DEMO_TOKEN_1"), os.Getenv("NOMADSTAY_DEMO_TOKEN_2"), nil)
 }
 
 func TestSearchRejectsInvalidRequest(t *testing.T) {

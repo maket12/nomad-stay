@@ -10,14 +10,16 @@
 
 ```powershell
 docker compose up -d --wait db
-docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/002_bookings.sql -f /sql/seed.sql
+docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/002_bookings.sql -f /sql/003_users.sql -f /sql/seed.sql
 cd backend
 $env:NOMADSTAY_DEMO_TOKEN_1 = 'local-demo-user-one'
 $env:NOMADSTAY_DEMO_TOKEN_2 = 'local-demo-user-two'
 go run ./cmd/server
 ```
 
-SQL-файлы можно применить повторно с сохранением данных. Для уже работающего каталога примените миграцию `002_bookings.sql` перед запуском новой версии сервера. База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
+SQL-файлы можно применить повторно с сохранением данных. Команда выше подходит и для обновления уже запущенной базы. Миграция `003_users.sql` добавляет таблицу учётных записей с email и хешем пароля. Email уникален без учёта регистра
+
+База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
 
 Сервер по умолчанию слушает `http://127.0.0.1:8080`. Для другой базы задайте `DATABASE_URL`, для другого адреса сервера - `HTTP_ADDR`. Пароль `nomadstay` относится к локальному окружению из Compose
 
@@ -100,6 +102,20 @@ Invoke-RestMethod -Method Post -Uri "$bookingUrl/demo-payment" `
 
 Поля и примеры запросов описаны в [OpenAPI](backend/openapi.yaml)
 
+## Регистрация и вход
+
+Перед запуском сервера примените миграцию `003_users.sql` и задайте `AUTH_JWT_SECRET`. Для локальной проверки можно сгенерировать ключ в PowerShell 7
+
+```powershell
+$env:AUTH_JWT_SECRET = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+go run ./cmd/server
+```
+
+Оба запроса принимают JSON с полями `email` и `password`. Для регистрации пароль должен содержать минимум 12 символов и занимать не больше 72 байт
+
+- `POST /api/v1/auth/register` возвращает `201` с полями `id` и `email`. Повторный email возвращает `409`
+- `POST /api/v1/auth/login` возвращает `200` с полями `access_token`, `token_type` и `expires_in`. Токен действует 3600 секунд. Неверный email или пароль возвращает `401`
+
 ## Тесты
 
 Из папки `backend`
@@ -113,7 +129,7 @@ go vet ./...
 
 ```powershell
 $env:NOMADSTAY_TEST_DATABASE_URL = 'postgres://nomadstay:nomadstay@127.0.0.1:5432/nomadstay?sslmode=disable'
-go test -count=1 -run 'Test(Catalog|Bookings)WithPostgres' ./...
+go test -count=1 -run 'Test(Auth|Catalog|Bookings)WithPostgres' ./...
 ```
 
 Из папки `mobile` команда `flutter test` выполняет тесты интерфейса и HTTP-клиента с подменой ответов. Чтобы отдельно проверить клиент на запущенном Go API с демоданными, выполните

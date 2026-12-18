@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: NomadStay API
   version: 0.2.0
-  description: Каталог и тестовое бронирование. Все суммы указаны в USD
+  description: Каталог, тестовое бронирование, регистрация и вход. Все суммы указаны в USD
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -172,7 +172,65 @@ paths:
           $ref: "#/components/responses/BookingConflict"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/auth/register:
+    post:
+      summary: Зарегистрировать пользователя
+      description: Доступно при заданном AUTH_JWT_SECRET. Пароль от 12 символов, максимум 72 байта
+      requestBody:
+        $ref: "#/components/requestBodies/Credentials"
+      responses:
+        "201":
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisteredUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Email уже зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/auth/login:
+    post:
+      summary: Получить токен доступа
+      description: Доступно при заданном AUTH_JWT_SECRET
+      requestBody:
+        $ref: "#/components/requestBodies/Credentials"
+      responses:
+        "200":
+          description: Вход выполнен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Неверный email или пароль
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
 components:
+  requestBodies:
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, password]
+            additionalProperties: false
+            properties:
+              email: {type: string, format: email}
+              password: {type: string, format: password}
   securitySchemes:
     demoToken:
       type: http
@@ -222,6 +280,19 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    RegisteredUser:
+      type: object
+      required: [id, email]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+    LoginResult:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, enum: [Bearer]}
+        expires_in: {type: integer, description: Срок действия токена в секундах, example: 3600}
     SearchRequest:
       type: object
       additionalProperties: false
