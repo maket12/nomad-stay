@@ -1,0 +1,87 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:nomad_stay/catalog/catalog_api.dart';
+import 'package:nomad_stay/catalog/catalog_models.dart';
+
+import 'catalog_fixture.dart';
+
+void main() {
+  final query = SearchQuery(
+    city: 'Ho Chi Minh City',
+    checkIn: DateTime(2027, 1, 15),
+    checkOut: DateTime(2027, 1, 25),
+    guests: 2,
+    maxTotalPrice: 625,
+    minWifiMbps: 50,
+    hasVerifiedWorkspace: true,
+  );
+
+  test('search sends the selected dates and filters to the catalog', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/properties/search');
+      expect(jsonDecode(request.body), {
+        'city': 'Ho Chi Minh City',
+        'check_in': '2027-01-15',
+        'check_out': '2027-01-25',
+        'guests': 2,
+        'filters': {
+          'max_total_price': 625,
+          'min_wifi_mbps': 50,
+          'has_verified_workspace': true,
+        },
+      });
+      return http.Response.bytes(utf8.encode(jsonEncode(studioSearch)), 200);
+    });
+    addTearDown(client.close);
+    final api = CatalogApi(
+      baseUrl: Uri.parse('http://127.0.0.1:8080'),
+      client: client,
+    );
+
+    final result = await api.search(query);
+    expect(result.nights, 10);
+    expect(result.items.single.pricing.finalTotalPrice, 625);
+    expect(result.items.single.property.metrics.wifiDownloadMbps, 115);
+  });
+
+  test('details preserve the selected stay and unknown workspace', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/properties/$studioId');
+      expect(request.url.queryParameters, {
+        'check_in': '2027-01-15',
+        'check_out': '2027-01-25',
+        'guests': '2',
+      });
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            ...studioDetails,
+            'nomad_metrics': {
+              'wifi_download_mbps': null,
+              'last_verified_at': null,
+              'wifi_source': null,
+              'has_verified_workspace': null,
+            },
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final api = CatalogApi(
+      baseUrl: Uri.parse('http://localhost'),
+      client: client,
+    );
+
+    final result = await api.details(studioId, query);
+    expect(result.description, 'Студия с рабочим столом и отдельной кухней');
+    expect(result.property.metrics.wifiDownloadMbps, isNull);
+    expect(result.property.metrics.hasVerifiedWorkspace, isNull);
+    expect(result.rooms.single.pricing.refundableDeposit, 50);
+  });
+}
