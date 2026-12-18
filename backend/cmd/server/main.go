@@ -45,9 +45,17 @@ func run() error {
 		addr = "127.0.0.1:8080"
 	}
 	store := postgres.NewStore(db)
+	var auth *service.Auth
+	if secret := os.Getenv("AUTH_JWT_SECRET"); secret != "" {
+		auth, err = service.NewAuth(store, secret)
+		if err != nil {
+			return err
+		}
+	}
 	handler := httpapi.NewRouter(
 		service.NewCatalog(store), service.NewBookings(store),
 		os.Getenv("NOMADSTAY_DEMO_TOKEN_1"), os.Getenv("NOMADSTAY_DEMO_TOKEN_2"),
+		auth,
 	)
 	server := http.Server{
 		Addr:              addr,

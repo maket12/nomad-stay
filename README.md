@@ -87,6 +87,20 @@ Invoke-RestMethod -Method Post -Uri "$bookingUrl/demo-payment" `
 
 Поля и примеры запросов описаны в [OpenAPI](backend/openapi.yaml)
 
+## Регистрация и вход
+
+Перед запуском сервера примените миграцию `003_users.sql` и задайте `AUTH_JWT_SECRET`. Для локальной проверки можно сгенерировать ключ в PowerShell 7
+
+```powershell
+$env:AUTH_JWT_SECRET = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+go run ./cmd/server
+```
+
+Оба запроса принимают JSON с полями `email` и `password`. Для регистрации пароль должен содержать минимум 12 символов и занимать не больше 72 байт
+
+- `POST /api/v1/auth/register` возвращает `201` с полями `id` и `email`. Повторный email возвращает `409`
+- `POST /api/v1/auth/login` возвращает `200` с полями `access_token`, `token_type` и `expires_in`. Токен действует 3600 секунд. Неверный email или пароль возвращает `401`
+
 ## Тесты
 
 Из папки `backend`
@@ -100,5 +114,5 @@ go vet ./...
 
 ```powershell
 $env:NOMADSTAY_TEST_DATABASE_URL = 'postgres://nomadstay:nomadstay@127.0.0.1:5432/nomadstay?sslmode=disable'
-go test -count=1 -run 'Test(Catalog|Bookings)WithPostgres' ./...
+go test -count=1 -run 'Test(Auth|Catalog|Bookings)WithPostgres' ./...
 ```

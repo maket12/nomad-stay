@@ -14,7 +14,7 @@ import (
 
 var uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
-func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1, demoToken2 string) http.Handler {
+func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1, demoToken2 string, auth *service.Auth) http.Handler {
 	catalogAPI := catalogHandler{catalog: catalog}
 	bookingAPI := bookingHandler{bookings: bookings, demoToken1: demoToken1, demoToken2: demoToken2}
 	router := http.NewServeMux()
@@ -26,6 +26,11 @@ func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1,
 	router.HandleFunc("POST /api/v1/bookings", bookingAPI.withDemoUser(bookingAPI.create))
 	router.HandleFunc("GET /api/v1/bookings/{booking_id}", bookingAPI.withDemoUser(bookingAPI.get))
 	router.HandleFunc("POST /api/v1/bookings/{booking_id}/demo-payment", bookingAPI.withDemoUser(bookingAPI.demoPayment))
+	if auth != nil {
+		authAPI := authHandler{auth: auth}
+		router.HandleFunc("POST /api/v1/auth/register", authAPI.register)
+		router.HandleFunc("POST /api/v1/auth/login", authAPI.login)
+	}
 	return router
 }
 
@@ -40,9 +45,11 @@ func writeServiceError(w http.ResponseWriter, err error, message string) {
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, invalid.Error())
+	case errors.Is(err, domain.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, err.Error())
 	case errors.Is(err, domain.ErrPropertyNotFound), errors.Is(err, domain.ErrRoomNotFound), errors.Is(err, domain.ErrBookingNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, domain.ErrRoomUnavailable), errors.Is(err, domain.ErrIdempotencyConflict), errors.Is(err, domain.ErrPaymentState):
+	case errors.Is(err, domain.ErrRoomUnavailable), errors.Is(err, domain.ErrIdempotencyConflict), errors.Is(err, domain.ErrPaymentState), errors.Is(err, domain.ErrEmailTaken):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		log.Printf("%s: %v", message, err)

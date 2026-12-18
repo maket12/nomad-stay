@@ -113,7 +113,7 @@ func postgresTestDatabase(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { testDB.Close() })
 
-	for _, file := range []string{"sql/001_catalog.sql", "sql/002_bookings.sql", "sql/seed.sql"} {
+	for _, file := range []string{"sql/001_catalog.sql", "sql/002_bookings.sql", "sql/003_users.sql", "sql/seed.sql"} {
 		script, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {
 			t.Fatal(err)
