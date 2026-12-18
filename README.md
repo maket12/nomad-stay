@@ -10,14 +10,16 @@
 
 ```powershell
 docker compose up -d --wait db
-docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/002_bookings.sql -f /sql/seed.sql
+docker compose exec -T db psql -U nomadstay -d nomadstay -v ON_ERROR_STOP=1 -f /sql/001_catalog.sql -f /sql/002_bookings.sql -f /sql/003_users.sql -f /sql/seed.sql
 cd backend
 $env:NOMADSTAY_DEMO_TOKEN_1 = 'local-demo-user-one'
 $env:NOMADSTAY_DEMO_TOKEN_2 = 'local-demo-user-two'
 go run ./cmd/server
 ```
 
-SQL-файлы можно применить повторно с сохранением данных. Для уже работающего каталога примените миграцию `002_bookings.sql` перед запуском новой версии сервера. База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
+SQL-файлы можно применить повторно с сохранением данных. Команда выше подходит и для обновления уже запущенной базы. Миграция `003_users.sql` добавляет таблицу учётных записей с email и хешем пароля. Email уникален без учёта регистра
+
+База хранится в томе Docker. Остановить её можно командой `docker compose down` из корня проекта
 
 Сервер по умолчанию слушает `http://127.0.0.1:8080`. Для другой базы задайте `DATABASE_URL`, для другого адреса сервера - `HTTP_ADDR`. Пароль `nomadstay` относится к локальному окружению из Compose
 
