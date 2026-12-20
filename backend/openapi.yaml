@@ -116,6 +116,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Booking"
+              examples:
+                pendingPayment:
+                  $ref: "#/components/examples/PendingBooking"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -162,6 +165,11 @@ paths:
               required: [outcome]
               properties:
                 outcome: {type: string, enum: [success, failure]}
+            examples:
+              success:
+                value: {outcome: success}
+              failure:
+                value: {outcome: failure}
       responses:
         "200":
           $ref: "#/components/responses/Booking"
@@ -188,6 +196,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RegisteredUser"
+              examples:
+                account:
+                  $ref: "#/components/examples/AccountProfile"
         "400":
           $ref: "#/components/responses/BadRequest"
         "409":
@@ -201,7 +212,9 @@ paths:
   /api/v1/auth/login:
     post:
       summary: Получить токен доступа
-      description: Доступно при заданном AUTH_JWT_SECRET
+      description: >-
+        Доступно при заданном AUTH_JWT_SECRET. Передавайте полученный access_token
+        в заголовке `Authorization: Bearer <access_token>`
       requestBody:
         $ref: "#/components/requestBodies/Credentials"
       responses:
@@ -211,6 +224,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoginResult"
+              example:
+                access_token: "<access_token>"
+                token_type: Bearer
+                expires_in: 3600
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -219,6 +236,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+              example:
+                error: invalid email or password
         "500":
           $ref: "#/components/responses/ServerError"
   /api/v1/me:
@@ -233,6 +252,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RegisteredUser"
+              examples:
+                account:
+                  $ref: "#/components/examples/AccountProfile"
         "401":
           $ref: "#/components/responses/AccountUnauthorized"
         "404":
@@ -262,6 +284,27 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Booking"
+              examples:
+                confirmedBooking:
+                  value:
+                    items:
+                      - booking_id: 30000000-0000-4000-8000-000000000001
+                        room_id: 20000000-0000-4000-8000-000000000001
+                        check_in: "2027-02-01"
+                        check_out: "2027-02-04"
+                        guests: 2
+                        status: confirmed
+                        hold_expires_at: "2027-01-20T09:15:00Z"
+                        currency: USD
+                        pricing:
+                          price_per_night: 58
+                          taxes_and_fees_total: 45
+                          final_total_price: 219
+                          payable_now: 209
+                          payable_at_property: 10
+                          refundable_deposit: 50
+                empty:
+                  value: {items: []}
         "401":
           $ref: "#/components/responses/AccountUnauthorized"
         "500":
@@ -279,6 +322,48 @@ components:
             properties:
               email: {type: string, format: email}
               password: {type: string, format: password}
+          example:
+            email: alice@example.test
+            password: demo-password-123
+  examples:
+    AccountProfile:
+      value:
+        id: 40000000-0000-4000-8000-000000000001
+        email: alice@example.test
+    PendingBooking:
+      value:
+        booking_id: 30000000-0000-4000-8000-000000000001
+        room_id: 20000000-0000-4000-8000-000000000001
+        check_in: "2027-02-01"
+        check_out: "2027-02-04"
+        guests: 2
+        status: pending_payment
+        hold_expires_at: "2027-01-20T09:15:00Z"
+        currency: USD
+        pricing:
+          price_per_night: 58
+          taxes_and_fees_total: 45
+          final_total_price: 219
+          payable_now: 209
+          payable_at_property: 10
+          refundable_deposit: 50
+    ConfirmedBooking:
+      value:
+        booking_id: 30000000-0000-4000-8000-000000000001
+        room_id: 20000000-0000-4000-8000-000000000001
+        check_in: "2027-02-01"
+        check_out: "2027-02-04"
+        guests: 2
+        status: confirmed
+        hold_expires_at: "2027-01-20T09:15:00Z"
+        currency: USD
+        pricing:
+          price_per_night: 58
+          taxes_and_fees_total: 45
+          final_total_price: 219
+          payable_now: 209
+          payable_at_property: 10
+          refundable_deposit: 50
   securitySchemes:
     accountToken:
       type: http
@@ -314,12 +399,19 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error: a valid bearer token is required
     BookingNotFound:
       description: Номер или бронь не найдены, либо бронь принадлежит другому пользователю
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          examples:
+            bookingNotFound:
+              value: {error: booking not found}
+            roomNotFound:
+              value: {error: room not found}
     BookingConflict:
       description: Номер недоступен, ключ уже использован для другого запроса или бронь не принимает этот исход оплаты
       content:
@@ -332,6 +424,11 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Booking"
+          examples:
+            pendingPayment:
+              $ref: "#/components/examples/PendingBooking"
+            confirmed:
+              $ref: "#/components/examples/ConfirmedBooking"
     ServerError:
       description: Не удалось выполнить операцию
       content:
