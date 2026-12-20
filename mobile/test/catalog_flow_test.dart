@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -133,6 +134,85 @@ void main() {
       expect(find.text('О жилье'), findsOneWidget);
     },
   );
+  for (final (label, outcome, status, message) in [
+    ('Оплатить', 'success', 'confirmed', 'Бронь подтверждена'),
+    ('Отменить резерв', 'failure', 'payment_failed', 'Резерв отменён'),
+  ]) {
+    testWidgets('demo payment sends $outcome once while waiting', (
+      tester,
+    ) async {
+      final response = Completer<http.Response>();
+      final booking = {
+        'booking_id': 'booking-1',
+        'hold_expires_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 5))
+            .toIso8601String(),
+        'currency': 'EUR',
+        'pricing': {...studioPricing, 'payable_now': 610},
+      };
+      var payments = 0;
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/properties/search':
+            return reply(studioSearch);
+          case '/api/v1/properties/$studioId':
+            return reply(studioDetails);
+          case '/api/v1/bookings':
+            return reply({
+              ...booking,
+              'status': 'pending_payment',
+            }, status: 201);
+          case '/api/v1/bookings/booking-1/demo-payment':
+            payments++;
+            expect(request.method, 'POST');
+            expect(request.headers['authorization'], 'Bearer demo-token');
+            expect(jsonDecode(request.body), {'outcome': outcome});
+            return response.future;
+          default:
+            fail('Unexpected request: ${request.url}');
+        }
+      });
+
+      await openApp(tester, client, demoBookingToken: 'demo-token');
+      await findHousing(tester);
+      await tester.tap(find.text('Saigon Work Studio'));
+      await tester.pumpAndSettle();
+      final reserve = find.widgetWithText(FilledButton, 'Зарезервировать');
+      await tester.ensureVisible(reserve);
+      await tester.tap(reserve);
+      await tester.pumpAndSettle();
+
+      expect(find.text('К оплате сейчас'), findsOneWidget);
+      expect(find.text('610 EUR'), findsOneWidget);
+      final chosen = find.text(label);
+      await tester.ensureVisible(chosen);
+      await tester.tap(chosen);
+      await tester.tap(chosen);
+      await tester.pump();
+
+      final success = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Оплатить'),
+      );
+      final failure = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Отменить резерв'),
+      );
+      expect(success.onPressed, isNull);
+      expect(failure.onPressed, isNull);
+      expect(payments, 1);
+
+      response.complete(reply({...booking, 'status': status}));
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('Оплатить'), findsNothing);
+      expect(find.text('Отменить резерв'), findsNothing);
+      expect(find.textContaining('До конца резерва'), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    });
+  }
 }
 
 http.Response reply(Object data, {int status = 200}) =>

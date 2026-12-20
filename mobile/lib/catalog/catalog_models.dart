@@ -157,6 +157,8 @@ class Pricing {
 
 enum BookingStatus { pendingPayment, confirmed, paymentFailed, expired }
 
+enum DemoPaymentOutcome { success, failure }
+
 class BookingHold {
   BookingHold.fromJson(Map<String, dynamic> json)
     : id = json['booking_id'] as String,

@@ -39,6 +39,7 @@ class _PropertyPageState extends State<PropertyPage> {
         builder: (_) => ReservationPage(
           roomName: room.name,
           query: widget.query,
+          submitDemoPayment: widget.api.submitDemoPayment,
           reserve: (renew) {
             if (renew) _bookingKeys.remove(room.id);
             final key = _bookingKeys.putIfAbsent(room.id, newBookingKey);

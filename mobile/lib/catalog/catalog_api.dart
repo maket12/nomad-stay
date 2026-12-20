@@ -60,17 +60,10 @@ class CatalogApi {
     SearchQuery query,
     String idempotencyKey,
   ) async {
-    if (_demoBookingToken.isEmpty) {
-      throw const CatalogException('Демобронирование не настроено');
-    }
     final response = await _send(
       _client.post(
         _baseUrl.resolve('/api/v1/bookings'),
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Authorization': 'Bearer $_demoBookingToken',
-          'Idempotency-Key': idempotencyKey,
-        },
+        headers: {..._bookingHeaders, 'Idempotency-Key': idempotencyKey},
         body: jsonEncode({'room_id': roomId, ...query.stayPayload}),
       ),
     );
@@ -78,8 +71,7 @@ class CatalogApi {
     switch (response.statusCode) {
       case 200:
       case 201:
-        final json = jsonDecode(utf8.decode(response.bodyBytes));
-        return BookingHold.fromJson(json as Map<String, dynamic>);
+        return _decodeBooking(response);
       case 400:
         throw const CatalogException('Проверьте даты и число гостей');
       case 401:
@@ -90,6 +82,49 @@ class CatalogApi {
       default:
         throw const CatalogException('Сервис бронирования временно недоступен');
     }
+  }
+
+  Future<BookingHold> submitDemoPayment(
+    String bookingId,
+    DemoPaymentOutcome outcome,
+  ) async {
+    final response = await _send(
+      _client.post(
+        _baseUrl.resolve(
+          '/api/v1/bookings/${Uri.encodeComponent(bookingId)}/demo-payment',
+        ),
+        headers: _bookingHeaders,
+        body: jsonEncode({'outcome': outcome.name}),
+      ),
+    );
+
+    switch (response.statusCode) {
+      case 200:
+        return _decodeBooking(response);
+      case 401:
+        throw const CatalogException('Сервер отклонил токен демобронирования');
+      case 404:
+        throw const CatalogException('Бронь не найдена');
+      case 409:
+        throw const CatalogException('Бронь больше не принимает оплату');
+      default:
+        throw const CatalogException('Не удалось отправить результат оплаты');
+    }
+  }
+
+  Map<String, String> get _bookingHeaders {
+    if (_demoBookingToken.isEmpty) {
+      throw const CatalogException('Демобронирование не настроено');
+    }
+    return {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Authorization': 'Bearer $_demoBookingToken',
+    };
+  }
+
+  BookingHold _decodeBooking(http.Response response) {
+    final json = jsonDecode(utf8.decode(response.bodyBytes));
+    return BookingHold.fromJson(json as Map<String, dynamic>);
   }
 
   Future<http.Response> _send(Future<http.Response> request) async {
