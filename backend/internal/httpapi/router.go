@@ -17,7 +17,9 @@ var uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]
 func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1, demoToken2 string, auth *service.Auth) http.Handler {
 	catalogAPI := catalogHandler{catalog: catalog}
 	bookingAPI := bookingHandler{bookings: bookings}
-	bookingAccess := bookingAuth{auth: auth, demoToken1: demoToken1, demoToken2: demoToken2}
+	bookingAccess := bearerAuth{auth: auth, demoToken1: demoToken1, demoToken2: demoToken2}
+	accountAccess := bearerAuth{auth: auth}
+	authAPI := authHandler{auth: auth}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -27,8 +29,9 @@ func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1,
 	router.HandleFunc("POST /api/v1/bookings", bookingAccess.withUser(bookingAPI.create))
 	router.HandleFunc("GET /api/v1/bookings/{booking_id}", bookingAccess.withUser(bookingAPI.get))
 	router.HandleFunc("POST /api/v1/bookings/{booking_id}/demo-payment", bookingAccess.withUser(bookingAPI.demoPayment))
+	router.HandleFunc("GET /api/v1/me", accountAccess.withUser(authAPI.profile))
+	router.HandleFunc("GET /api/v1/me/bookings", accountAccess.withUser(bookingAPI.list))
 	if auth != nil {
-		authAPI := authHandler{auth: auth}
 		router.HandleFunc("POST /api/v1/auth/register", authAPI.register)
 		router.HandleFunc("POST /api/v1/auth/login", authAPI.login)
 	}
@@ -48,7 +51,7 @@ func writeServiceError(w http.ResponseWriter, err error, message string) {
 		writeError(w, http.StatusBadRequest, invalid.Error())
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, err.Error())
-	case errors.Is(err, domain.ErrPropertyNotFound), errors.Is(err, domain.ErrRoomNotFound), errors.Is(err, domain.ErrBookingNotFound):
+	case errors.Is(err, domain.ErrPropertyNotFound), errors.Is(err, domain.ErrRoomNotFound), errors.Is(err, domain.ErrBookingNotFound), errors.Is(err, domain.ErrUserNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, domain.ErrRoomUnavailable), errors.Is(err, domain.ErrIdempotencyConflict), errors.Is(err, domain.ErrPaymentState), errors.Is(err, domain.ErrEmailTaken):
 		writeError(w, http.StatusConflict, err.Error())

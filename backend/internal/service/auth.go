@@ -24,6 +24,7 @@ const (
 type UserRepository interface {
 	CreateUser(ctx context.Context, email, passwordHash string) (domain.User, error)
 	UserByEmail(ctx context.Context, email string) (domain.User, error)
+	UserByID(ctx context.Context, userID string) (domain.User, error)
 }
 
 type Auth struct {
@@ -102,6 +103,10 @@ func (a *Auth) VerifyAccessToken(rawToken string) (string, error) {
 		return "", domain.ErrInvalidCredentials
 	}
 	return claims.Subject, nil
+}
+
+func (a *Auth) Profile(ctx context.Context, userID string) (domain.User, error) {
+	return a.users.UserByID(ctx, userID)
 }
 
 func normalizeEmail(email string) (string, bool) {

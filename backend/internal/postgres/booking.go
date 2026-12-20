@@ -18,7 +18,7 @@ hold_expires_at, nightly_price_cents, fees_cents, pay_at_property_cents, refunda
 
 const bookingByIDQuery = `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 AND user_id = $2`
 
-func readBooking(row *sql.Row) (domain.Booking, error) {
+func readBooking(row interface{ Scan(...any) error }) (domain.Booking, error) {
 	var result domain.Booking
 	err := row.Scan(
 		&result.BookingID, &result.RoomID, &result.Stay.CheckIn, &result.Stay.CheckOut, &result.Stay.Guests,
@@ -37,6 +37,25 @@ func (s *Store) BookingByID(ctx context.Context, userID, bookingID string) (doma
 		return domain.Booking{}, domain.ErrBookingNotFound
 	}
 	return result, err
+}
+
+func (s *Store) BookingsByUser(ctx context.Context, userID string) ([]domain.Booking, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bookingColumns+`
+		FROM bookings WHERE user_id = $1 ORDER BY check_in DESC, id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var bookings []domain.Booking
+	for rows.Next() {
+		booking, err := readBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		bookings = append(bookings, booking)
+	}
+	return bookings, rows.Err()
 }
 
 func bookingByKey(ctx context.Context, tx *sql.Tx, userID, key, roomID string, stay domain.Stay) (domain.Booking, error) {

@@ -8,13 +8,13 @@ import (
 	"github.com/maket12/nomad-stay/backend/internal/service"
 )
 
-type bookingAuth struct {
+type bearerAuth struct {
 	auth       *service.Auth
 	demoToken1 string
 	demoToken2 string
 }
 
-func (a bookingAuth) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+func (a bearerAuth) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID := a.userID(r.Header.Get("Authorization"))
 		if userID == "" {
@@ -26,7 +26,7 @@ func (a bookingAuth) withUser(next func(http.ResponseWriter, *http.Request, stri
 	}
 }
 
-func (a bookingAuth) userID(authorization string) string {
+func (a bearerAuth) userID(authorization string) string {
 	parts := strings.Fields(authorization)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 		return ""
@@ -95,4 +95,14 @@ func (h authHandler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, loginResponse{AccessToken: token, TokenType: "Bearer", ExpiresIn: expiresIn})
+}
+
+func (h authHandler) profile(w http.ResponseWriter, r *http.Request, userID string) {
+	user, err := h.auth.Profile(r.Context(), userID)
+	if err != nil {
+		writeServiceError(w, err, "could not load profile")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, registeredUserResponse{ID: user.ID, Email: user.Email})
 }

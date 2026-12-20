@@ -116,6 +116,11 @@ go run ./cmd/server
 - `POST /api/v1/auth/register` возвращает `201` с полями `id` и `email`. Повторный email возвращает `409`
 - `POST /api/v1/auth/login` возвращает `200` с полями `access_token`, `token_type` и `expires_in`. Токен действует 3600 секунд. Неверный email или пароль возвращает `401`
 
+Передайте токен учётной записи в `Authorization: Bearer <access_token>`, чтобы открыть свой профиль или брони
+
+- `GET /api/v1/me` возвращает `id` и `email` текущего пользователя
+- `GET /api/v1/me/bookings` возвращает свои брони в массиве `items`. Для каждой брони доступны даты, текущий статус, валюта и итоговая цена `pricing.final_total_price`. У нового пользователя `items` пуст
+
 ## Тесты
 
 Из папки `backend`
@@ -129,7 +134,7 @@ go vet ./...
 
 ```powershell
 $env:NOMADSTAY_TEST_DATABASE_URL = 'postgres://nomadstay:nomadstay@127.0.0.1:5432/nomadstay?sslmode=disable'
-go test -count=1 -run 'Test(Auth|Catalog|Bookings)WithPostgres' ./...
+go test -count=1 -run 'Test(Auth|Catalog|Bookings|Profile)WithPostgres' ./...
 ```
 
 Из папки `mobile` команда `flutter test` выполняет тесты интерфейса и HTTP-клиента с подменой ответов. Чтобы отдельно проверить клиент на запущенном Go API с демоданными, выполните
