@@ -31,3 +31,12 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, err
 	}
 	return user, err
 }
+
+func (s *Store) UserByID(ctx context.Context, userID string) (domain.User, error) {
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, `SELECT id, email FROM users WHERE id = $1`, userID).Scan(&user.ID, &user.Email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return user, err
+}

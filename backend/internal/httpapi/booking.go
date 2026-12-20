@@ -31,6 +31,10 @@ type bookingResponse struct {
 	Pricing       pricingResponse      `json:"pricing"`
 }
 
+type bookingListResponse struct {
+	Items []bookingResponse `json:"items"`
+}
+
 func (h bookingHandler) create(w http.ResponseWriter, r *http.Request, userID string) {
 	key := r.Header.Get("Idempotency-Key")
 	if !uuidPattern.MatchString(key) {
@@ -73,6 +77,20 @@ func (h bookingHandler) get(w http.ResponseWriter, r *http.Request, userID strin
 		return
 	}
 	writeJSON(w, http.StatusOK, bookingJSON(result))
+}
+
+func (h bookingHandler) list(w http.ResponseWriter, r *http.Request, userID string) {
+	bookings, err := h.bookings.List(r.Context(), userID)
+	if err != nil {
+		writeServiceError(w, err, "could not load bookings")
+		return
+	}
+	items := make([]bookingResponse, len(bookings))
+	for i, booking := range bookings {
+		items[i] = bookingJSON(booking)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, bookingListResponse{Items: items})
 }
 
 func (h bookingHandler) demoPayment(w http.ResponseWriter, r *http.Request, userID string) {

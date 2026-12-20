@@ -9,6 +9,7 @@ import (
 type BookingRepository interface {
 	ReserveRoom(ctx context.Context, userID, key, roomID string, stay domain.Stay) (domain.Booking, bool, error)
 	BookingByID(ctx context.Context, userID, bookingID string) (domain.Booking, error)
+	BookingsByUser(ctx context.Context, userID string) ([]domain.Booking, error)
 	RecordPayment(ctx context.Context, userID, bookingID string, status domain.BookingStatus) (domain.Booking, error)
 }
 
@@ -30,6 +31,10 @@ func (s *Bookings) Reserve(ctx context.Context, userID, key, roomID string, requ
 
 func (s *Bookings) Get(ctx context.Context, userID, bookingID string) (domain.Booking, error) {
 	return s.repository.BookingByID(ctx, userID, bookingID)
+}
+
+func (s *Bookings) List(ctx context.Context, userID string) ([]domain.Booking, error) {
+	return s.repository.BookingsByUser(ctx, userID)
 }
 
 func (s *Bookings) DemoPayment(ctx context.Context, userID, bookingID, outcome string) (domain.Booking, error) {

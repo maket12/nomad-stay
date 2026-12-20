@@ -221,6 +221,51 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/me:
+    get:
+      summary: Получить профиль текущего пользователя
+      security:
+        - accountToken: []
+      responses:
+        "200":
+          description: Профиль текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisteredUser"
+        "401":
+          $ref: "#/components/responses/AccountUnauthorized"
+        "404":
+          description: Учётная запись не найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/me/bookings:
+    get:
+      summary: Получить брони текущего пользователя
+      description: Брони отсортированы от более поздней даты заезда к более ранней
+      security:
+        - accountToken: []
+      responses:
+        "200":
+          description: Свои брони с датами, статусом и зафиксированной ценой. Если броней нет, items содержит пустой массив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/AccountUnauthorized"
+        "500":
+          $ref: "#/components/responses/ServerError"
 components:
   requestBodies:
     Credentials:
@@ -259,6 +304,12 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthorized:
       description: Требуется действующий токен учётной записи или настроенный демотокен
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AccountUnauthorized:
+      description: Требуется действующий токен учётной записи
       content:
         application/json:
           schema:
