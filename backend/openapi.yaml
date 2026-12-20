@@ -89,6 +89,7 @@ paths:
       summary: Зарезервировать номер на 15 минут
       description: Повтор с тем же ключом и теми же данными возвращает ту же бронь с её текущим статусом
       security:
+        - accountToken: []
         - demoToken: []
       parameters:
         - in: header
@@ -131,6 +132,7 @@ paths:
     get:
       summary: Получить текущий статус своей брони
       security:
+        - accountToken: []
         - demoToken: []
       responses:
         "200":
@@ -148,6 +150,7 @@ paths:
       summary: Имитировать результат оплаты своей брони
       description: Успех подтверждает бронь, отказ освобождает номер. Повтор того же исхода возвращает текущий статус
       security:
+        - accountToken: []
         - demoToken: []
       requestBody:
         required: true
@@ -232,6 +235,11 @@ components:
               email: {type: string, format: email}
               password: {type: string, format: password}
   securitySchemes:
+    accountToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Токен учётной записи, полученный при входе
     demoToken:
       type: http
       scheme: bearer
@@ -250,7 +258,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Unauthorized:
-      description: Требуется действующий токен тестового пользователя
+      description: Требуется действующий токен учётной записи или настроенный демотокен
       content:
         application/json:
           schema:

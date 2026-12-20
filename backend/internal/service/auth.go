@@ -18,6 +18,7 @@ const (
 	passwordCost        = 12
 	maxPasswordBytes    = 72
 	accessTokenLifetime = time.Hour
+	accessTokenIssuer   = "nomadstay"
 )
 
 type UserRepository interface {
@@ -82,13 +83,25 @@ func (a *Auth) Login(ctx context.Context, email, password string) (string, int, 
 	}
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Issuer:    "nomadstay",
+		Issuer:    accessTokenIssuer,
 		Subject:   user.ID,
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(accessTokenLifetime)),
 	})
 	signed, err := token.SignedString(a.signingKey)
 	return signed, int(accessTokenLifetime.Seconds()), err
+}
+
+func (a *Auth) VerifyAccessToken(rawToken string) (string, error) {
+	claims := &jwt.RegisteredClaims{}
+	token, err := jwt.ParseWithClaims(rawToken, claims, func(*jwt.Token) (any, error) {
+		return a.signingKey, nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(accessTokenIssuer), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+	if err != nil || !token.Valid || claims.Subject == "" {
+		return "", domain.ErrInvalidCredentials
+	}
+	return claims.Subject, nil
 }
 
 func normalizeEmail(email string) (string, bool) {

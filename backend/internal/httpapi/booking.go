@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"crypto/subtle"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/maket12/nomad-stay/backend/internal/domain"
@@ -11,36 +9,7 @@ import (
 )
 
 type bookingHandler struct {
-	bookings   *service.Bookings
-	demoToken1 string
-	demoToken2 string
-}
-
-func (h bookingHandler) withDemoUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userID := h.demoUser(r.Header.Get("Authorization"))
-		if userID == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeError(w, http.StatusUnauthorized, "a valid demo token is required")
-			return
-		}
-		next(w, r, userID)
-	}
-}
-
-func (h bookingHandler) demoUser(authorization string) string {
-	parts := strings.Fields(authorization)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return ""
-	}
-	token := []byte(parts[1])
-	if h.demoToken1 != "" && subtle.ConstantTimeCompare(token, []byte(h.demoToken1)) == 1 {
-		return "demo-1"
-	}
-	if h.demoToken2 != "" && subtle.ConstantTimeCompare(token, []byte(h.demoToken2)) == 1 {
-		return "demo-2"
-	}
-	return ""
+	bookings *service.Bookings
 }
 
 type bookingRequest struct {

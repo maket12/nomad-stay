@@ -1,10 +1,52 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"github.com/maket12/nomad-stay/backend/internal/service"
 )
+
+type bookingAuth struct {
+	auth       *service.Auth
+	demoToken1 string
+	demoToken2 string
+}
+
+func (a bookingAuth) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID := a.userID(r.Header.Get("Authorization"))
+		if userID == "" {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
+			return
+		}
+		next(w, r, userID)
+	}
+}
+
+func (a bookingAuth) userID(authorization string) string {
+	parts := strings.Fields(authorization)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	token := parts[1]
+	if a.demoToken1 != "" && subtle.ConstantTimeCompare([]byte(token), []byte(a.demoToken1)) == 1 {
+		return "demo-1"
+	}
+	if a.demoToken2 != "" && subtle.ConstantTimeCompare([]byte(token), []byte(a.demoToken2)) == 1 {
+		return "demo-2"
+	}
+	if a.auth == nil {
+		return ""
+	}
+	userID, err := a.auth.VerifyAccessToken(token)
+	if err != nil || !uuidPattern.MatchString(userID) {
+		return ""
+	}
+	return userID
+}
 
 type authHandler struct {
 	auth *service.Auth

@@ -22,7 +22,8 @@ func TestAuthWithPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewRouter(service.NewCatalog(store), service.NewBookings(store), "", "", auth)
+	const demoToken = "local-demo-token"
+	handler := NewRouter(service.NewCatalog(store), service.NewBookings(store), demoToken, "", auth)
 	post := func(route, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+route, strings.NewReader(body))
@@ -86,4 +87,52 @@ func TestAuthWithPostgres(t *testing.T) {
 	if !errors.Is(err, jwt.ErrTokenExpired) {
 		t.Fatalf("token accepted after expiry: %v", err)
 	}
+
+	const otherCredentials = `{"email":"bob@example.test","password":"another-password"}`
+	post("register", otherCredentials, http.StatusCreated)
+	var otherLogin loginResponse
+	if err := json.Unmarshal(post("login", otherCredentials, http.StatusOK).Body.Bytes(), &otherLogin); err != nil {
+		t.Fatal(err)
+	}
+
+	const bookingsPath = "/api/v1/bookings"
+	const key = "90000000-0000-4000-8000-000000000001"
+	body := stayRequest(studioID, "2027-01-15", "2027-01-25")
+	held := bookingFromResponse(t, bookingHTTP(handler, http.MethodPost, bookingsPath, login.AccessToken, key, body), http.StatusCreated)
+	var ownerID string
+	if err := db.QueryRow("SELECT user_id FROM bookings WHERE id = $1", held.BookingID).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if ownerID != user.ID {
+		t.Fatalf("booking owner = %q, want %q", ownerID, user.ID)
+	}
+
+	path := bookingsPath + "/" + held.BookingID
+	for _, otherToken := range []string{otherLogin.AccessToken, demoToken} {
+		bookingFromResponse(t, bookingHTTP(handler, http.MethodGet, path, otherToken, "", ""), http.StatusNotFound)
+		bookingFromResponse(t, demoPaymentHTTP(handler, otherToken, held.BookingID, "success"), http.StatusNotFound)
+	}
+	expiredToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Issuer:    claims.Issuer,
+		Subject:   claims.Subject,
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalidToken := range []string{"unknown-token", expiredToken} {
+		response := bookingHTTP(handler, http.MethodGet, path, invalidToken, "", "")
+		if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") != "Bearer" {
+			t.Fatalf("invalid bearer token got %d: %s", response.Code, response.Body)
+		}
+	}
+	bookingFromResponse(t, bookingHTTP(handler, http.MethodGet, path, login.AccessToken, "", ""), http.StatusOK)
+	paid := bookingFromResponse(t, demoPaymentHTTP(handler, login.AccessToken, held.BookingID, "success"), http.StatusOK)
+	if paid.Status != "confirmed" {
+		t.Fatalf("payment status = %q, want confirmed", paid.Status)
+	}
+
+	demo := bookingFromResponse(t, bookingHTTP(handler, http.MethodPost, bookingsPath, demoToken, key,
+		stayRequest(balconyID, "2027-02-01", "2027-02-03")), http.StatusCreated)
+	bookingFromResponse(t, bookingHTTP(handler, http.MethodGet, bookingsPath+"/"+demo.BookingID, demoToken, "", ""), http.StatusOK)
 }

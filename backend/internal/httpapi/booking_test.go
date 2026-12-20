@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestBookingRequiresDemoToken(t *testing.T) {
+func TestBookingRequiresBearerToken(t *testing.T) {
 	t.Setenv("NOMADSTAY_DEMO_TOKEN_1", "test-token")
 	t.Setenv("NOMADSTAY_DEMO_TOKEN_2", "")
 	handler := testRouter(nil)
