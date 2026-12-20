@@ -16,16 +16,17 @@ var uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]
 
 func NewRouter(catalog *service.Catalog, bookings *service.Bookings, demoToken1, demoToken2 string, auth *service.Auth) http.Handler {
 	catalogAPI := catalogHandler{catalog: catalog}
-	bookingAPI := bookingHandler{bookings: bookings, demoToken1: demoToken1, demoToken2: demoToken2}
+	bookingAPI := bookingHandler{bookings: bookings}
+	bookingAccess := bookingAuth{auth: auth, demoToken1: demoToken1, demoToken2: demoToken2}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	router.HandleFunc("POST /api/v1/properties/search", catalogAPI.search)
 	router.HandleFunc("GET /api/v1/properties/{property_id}", catalogAPI.details)
-	router.HandleFunc("POST /api/v1/bookings", bookingAPI.withDemoUser(bookingAPI.create))
-	router.HandleFunc("GET /api/v1/bookings/{booking_id}", bookingAPI.withDemoUser(bookingAPI.get))
-	router.HandleFunc("POST /api/v1/bookings/{booking_id}/demo-payment", bookingAPI.withDemoUser(bookingAPI.demoPayment))
+	router.HandleFunc("POST /api/v1/bookings", bookingAccess.withUser(bookingAPI.create))
+	router.HandleFunc("GET /api/v1/bookings/{booking_id}", bookingAccess.withUser(bookingAPI.get))
+	router.HandleFunc("POST /api/v1/bookings/{booking_id}/demo-payment", bookingAccess.withUser(bookingAPI.demoPayment))
 	if auth != nil {
 		authAPI := authHandler{auth: auth}
 		router.HandleFunc("POST /api/v1/auth/register", authAPI.register)
