@@ -84,4 +84,41 @@ void main() {
     expect(result.property.metrics.hasVerifiedWorkspace, isNull);
     expect(result.rooms.single.pricing.refundableDeposit, 50);
   });
+
+  test('a payment conflict reloads the current booking status', () async {
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      expect(request.headers['authorization'], 'Bearer demo-token');
+      requests.add('${request.method} ${request.url.path}');
+      if (request.method == 'POST') return http.Response('', 409);
+      return http.Response(
+        jsonEncode({
+          'booking_id': 'booking-1',
+          'status': 'expired',
+          'hold_expires_at': '2027-01-15T12:00:00Z',
+          'pricing': studioPricing,
+          'currency': 'USD',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final api = CatalogApi(
+      baseUrl: Uri.parse('http://localhost'),
+      client: client,
+      demoBookingToken: 'demo-token',
+    );
+
+    final booking = await api.submitDemoPayment(
+      'booking-1',
+      DemoPaymentOutcome.success,
+    );
+
+    expect(booking.id, 'booking-1');
+    expect(booking.status, BookingStatus.expired);
+    expect(requests, [
+      'POST /api/v1/bookings/booking-1/demo-payment',
+      'GET /api/v1/bookings/booking-1',
+    ]);
+  });
 }

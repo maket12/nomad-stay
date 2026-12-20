@@ -33,9 +33,16 @@ class _PropertyPageState extends State<PropertyPage> {
     _details = widget.api.details(widget.property.id, widget.query);
   }
 
-  void _openReservation(RoomOffer room) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
+  void _refreshDetails() {
+    final details = widget.api.details(widget.property.id, widget.query);
+    setState(() {
+      _details = details;
+    });
+  }
+
+  Future<void> _openReservation(RoomOffer room) async {
+    final chooseAnotherRoom = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => ReservationPage(
           roomName: room.name,
           query: widget.query,
@@ -48,6 +55,9 @@ class _PropertyPageState extends State<PropertyPage> {
         ),
       ),
     );
+    if (!mounted || chooseAnotherRoom != true) return;
+    _bookingKeys.remove(room.id);
+    _refreshDetails();
   }
 
   @override
@@ -69,15 +79,7 @@ class _PropertyPageState extends State<PropertyPage> {
             title: 'Не удалось открыть карточку',
             message: catalogError(snapshot.error),
             action: 'Повторить',
-            onAction: () {
-              final details = widget.api.details(
-                widget.property.id,
-                widget.query,
-              );
-              setState(() {
-                _details = details;
-              });
-            },
+            onAction: _refreshDetails,
           );
         }
 
@@ -112,8 +114,15 @@ class _PropertyPageState extends State<PropertyPage> {
               '${dateLabel(widget.query.checkIn)} — ${dateLabel(widget.query.checkOut)}',
             ),
             const SizedBox(height: 10),
-            if (details.rooms.isEmpty)
+            if (details.rooms.isEmpty) ...[
               const Text('На выбранные даты нет доступных номеров'),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).popUntil((route) => route.isFirst),
+                child: const Text('Изменить поиск'),
+              ),
+            ],
             for (final room in details.rooms)
               _RoomCard(
                 key: ValueKey(room.id),

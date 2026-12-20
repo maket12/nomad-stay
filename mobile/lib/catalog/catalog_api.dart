@@ -78,7 +78,7 @@ class CatalogApi {
         throw const CatalogException('Сервер отклонил токен демобронирования');
       case 404:
       case 409:
-        throw const CatalogException('Номер больше недоступен на эти даты');
+        throw const RoomUnavailableException();
       default:
         throw const CatalogException('Сервис бронирования временно недоступен');
     }
@@ -88,11 +88,10 @@ class CatalogApi {
     String bookingId,
     DemoPaymentOutcome outcome,
   ) async {
+    final bookingPath = '/api/v1/bookings/${Uri.encodeComponent(bookingId)}';
     final response = await _send(
       _client.post(
-        _baseUrl.resolve(
-          '/api/v1/bookings/${Uri.encodeComponent(bookingId)}/demo-payment',
-        ),
+        _baseUrl.resolve('$bookingPath/demo-payment'),
         headers: _bookingHeaders,
         body: jsonEncode({'outcome': outcome.name}),
       ),
@@ -106,6 +105,13 @@ class CatalogApi {
       case 404:
         throw const CatalogException('Бронь не найдена');
       case 409:
+        final current = await _send(
+          _client.get(_baseUrl.resolve(bookingPath), headers: _bookingHeaders),
+        );
+        if (current.statusCode == 200) {
+          final booking = _decodeBooking(current);
+          if (booking.status != BookingStatus.pendingPayment) return booking;
+        }
         throw const CatalogException('Бронь больше не принимает оплату');
       default:
         throw const CatalogException('Не удалось отправить результат оплаты');
@@ -142,6 +148,11 @@ class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
+}
+
+class RoomUnavailableException extends CatalogException {
+  const RoomUnavailableException()
+    : super('Номер больше недоступен на эти даты');
 }
 
 String newBookingKey() {

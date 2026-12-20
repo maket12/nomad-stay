@@ -56,8 +56,8 @@ class _ReservationPageState extends State<ReservationPage> {
     return hold;
   }
 
-  void _retry({required bool renew}) {
-    if (_isSubmittingPayment) return;
+  void _retry(Future<BookingHold> shownRequest, {required bool renew}) {
+    if (_isSubmittingPayment || !identical(_hold, shownRequest)) return;
     final request = _reserve(renew: renew);
     setState(() {
       _hold = request;
@@ -105,10 +105,11 @@ class _ReservationPageState extends State<ReservationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Резерв номера')),
+    appBar: AppBar(title: const Text('Статус брони')),
     body: FutureBuilder<BookingHold>(
       future: _hold,
       builder: (context, snapshot) {
+        final shownRequest = _hold;
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(
             child: CircularProgressIndicator(
@@ -118,14 +119,17 @@ class _ReservationPageState extends State<ReservationPage> {
         }
         if (snapshot.hasError) {
           final error = snapshot.error;
+          final roomUnavailable = error is RoomUnavailableException;
           return CatalogNotice(
             icon: Icons.error_outline,
             title: 'Не удалось зарезервировать номер',
             message: error is CatalogException
                 ? error.message
                 : 'Не удалось прочитать ответ сервера. Попробуйте ещё раз',
-            action: 'Повторить',
-            onAction: () => _retry(renew: false),
+            action: roomUnavailable ? 'Выбрать другой номер' : 'Повторить',
+            onAction: roomUnavailable
+                ? () => Navigator.of(context).pop(true)
+                : () => _retry(shownRequest, renew: false),
           );
         }
 
@@ -144,6 +148,9 @@ class _ReservationPageState extends State<ReservationPage> {
             Text(widget.roomName, style: textTheme.headlineSmall),
             Text('${dateLabel(query.checkIn)} — ${dateLabel(query.checkOut)}'),
             Text('Гостей: ${query.guests}'),
+            const SizedBox(height: 12),
+            const Text('Номер брони'),
+            SelectableText(hold.id),
             const SizedBox(height: 24),
             Text(switch (status) {
               BookingStatus.pendingPayment => 'Номер зарезервирован',
@@ -197,7 +204,7 @@ class _ReservationPageState extends State<ReservationPage> {
                     status == BookingStatus.paymentFailed)) ...[
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => _retry(renew: true),
+                onPressed: () => _retry(shownRequest, renew: true),
                 child: const Text('Зарезервировать снова'),
               ),
             ],
