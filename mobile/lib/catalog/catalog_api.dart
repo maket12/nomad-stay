@@ -1,15 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
 import 'catalog_models.dart';
 
 class CatalogApi {
-  CatalogApi({required this._baseUrl, required this._client});
+  CatalogApi({
+    required this._baseUrl,
+    required this._client,
+    String demoBookingToken = '',
+  }) : _demoBookingToken = demoBookingToken.trim();
 
   final Uri _baseUrl;
   final http.Client _client;
+  final String _demoBookingToken;
 
   Future<SearchResult> search(SearchQuery query) async {
     final json = await _read(
@@ -31,14 +37,7 @@ class CatalogApi {
   }
 
   Future<Map<String, dynamic>> _read(Future<http.Response> request) async {
-    final http.Response response;
-    try {
-      response = await request.timeout(const Duration(seconds: 10));
-    } on TimeoutException {
-      throw const CatalogException('Сервер долго отвечает. Попробуйте ещё раз');
-    } on http.ClientException {
-      throw const CatalogException('Нет соединения с сервером каталога');
-    }
+    final response = await _send(request);
 
     switch (response.statusCode) {
       case 200:
@@ -55,10 +54,69 @@ class CatalogApi {
         throw const CatalogException('Сервер каталога временно недоступен');
     }
   }
+
+  Future<BookingHold> reserveRoom(
+    String roomId,
+    SearchQuery query,
+    String idempotencyKey,
+  ) async {
+    if (_demoBookingToken.isEmpty) {
+      throw const CatalogException('Демобронирование не настроено');
+    }
+    final response = await _send(
+      _client.post(
+        _baseUrl.resolve('/api/v1/bookings'),
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Authorization': 'Bearer $_demoBookingToken',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: jsonEncode({'room_id': roomId, ...query.stayPayload}),
+      ),
+    );
+
+    switch (response.statusCode) {
+      case 200:
+      case 201:
+        final json = jsonDecode(utf8.decode(response.bodyBytes));
+        return BookingHold.fromJson(json as Map<String, dynamic>);
+      case 400:
+        throw const CatalogException('Проверьте даты и число гостей');
+      case 401:
+        throw const CatalogException('Сервер отклонил токен демобронирования');
+      case 404:
+      case 409:
+        throw const CatalogException('Номер больше недоступен на эти даты');
+      default:
+        throw const CatalogException('Сервис бронирования временно недоступен');
+    }
+  }
+
+  Future<http.Response> _send(Future<http.Response> request) async {
+    try {
+      return await request.timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      throw const CatalogException('Сервер долго отвечает. Попробуйте ещё раз');
+    } on http.ClientException {
+      throw const CatalogException('Нет соединения с сервером');
+    }
+  }
 }
 
 class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
+}
+
+String newBookingKey() {
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }

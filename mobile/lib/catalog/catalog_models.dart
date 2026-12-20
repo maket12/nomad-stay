@@ -17,11 +17,14 @@ class SearchQuery {
   final int? minWifiMbps;
   final bool hasVerifiedWorkspace;
 
-  Map<String, String> get stayParameters => {
+  Map<String, Object> get stayPayload => {
     'check_in': _apiDate(checkIn),
     'check_out': _apiDate(checkOut),
-    'guests': guests.toString(),
+    'guests': guests,
   };
+
+  Map<String, String> get stayParameters =>
+      stayPayload.map((key, value) => MapEntry(key, value.toString()));
 
   Map<String, Object> toJson() {
     final filters = {
@@ -31,9 +34,7 @@ class SearchQuery {
     };
     return {
       'city': city,
-      'check_in': _apiDate(checkIn),
-      'check_out': _apiDate(checkOut),
-      'guests': guests,
+      ...stayPayload,
       if (filters.isNotEmpty) 'filters': filters,
     };
   }
@@ -152,4 +153,27 @@ class Pricing {
   final num payableNow;
   final num payableAtProperty;
   final num refundableDeposit;
+}
+
+enum BookingStatus { pendingPayment, confirmed, paymentFailed, expired }
+
+class BookingHold {
+  BookingHold.fromJson(Map<String, dynamic> json)
+    : id = json['booking_id'] as String,
+      status = switch (json['status']) {
+        'pending_payment' => BookingStatus.pendingPayment,
+        'confirmed' => BookingStatus.confirmed,
+        'payment_failed' => BookingStatus.paymentFailed,
+        'expired' => BookingStatus.expired,
+        _ => throw const FormatException('Unknown booking status'),
+      },
+      expiresAt = DateTime.parse(json['hold_expires_at'] as String),
+      currency = json['currency'] as String,
+      pricing = Pricing.fromJson(json['pricing'] as Map<String, dynamic>);
+
+  final String id;
+  final BookingStatus status;
+  final DateTime expiresAt;
+  final String currency;
+  final Pricing pricing;
 }

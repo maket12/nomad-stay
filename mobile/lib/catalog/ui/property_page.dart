@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
+import 'reservation_page.dart';
 
 class PropertyPage extends StatefulWidget {
   const PropertyPage({
@@ -24,11 +25,28 @@ class PropertyPage extends StatefulWidget {
 
 class _PropertyPageState extends State<PropertyPage> {
   late Future<PropertyDetails> _details;
+  final _bookingKeys = <String, String>{};
 
   @override
   void initState() {
     super.initState();
     _details = widget.api.details(widget.property.id, widget.query);
+  }
+
+  void _openReservation(RoomOffer room) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReservationPage(
+          roomName: room.name,
+          query: widget.query,
+          reserve: (renew) {
+            if (renew) _bookingKeys.remove(room.id);
+            final key = _bookingKeys.putIfAbsent(room.id, newBookingKey);
+            return widget.api.reserveRoom(room.id, widget.query, key);
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -100,6 +118,7 @@ class _PropertyPageState extends State<PropertyPage> {
                 key: ValueKey(room.id),
                 room: room,
                 currency: widget.currency,
+                onReserve: () => _openReservation(room),
               ),
           ],
         );
@@ -109,10 +128,16 @@ class _PropertyPageState extends State<PropertyPage> {
 }
 
 class _RoomCard extends StatelessWidget {
-  const _RoomCard({super.key, required this.room, required this.currency});
+  const _RoomCard({
+    super.key,
+    required this.room,
+    required this.currency,
+    required this.onReserve,
+  });
 
   final RoomOffer room;
   final String currency;
+  final VoidCallback onReserve;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +166,11 @@ class _RoomCard extends StatelessWidget {
               _amount('Оплата на месте', pricing.payableAtProperty),
             if (pricing.refundableDeposit > 0)
               _amount('Возвратный депозит', pricing.refundableDeposit),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: onReserve,
+              child: const Text('Зарезервировать'),
+            ),
           ],
         ),
       ),
