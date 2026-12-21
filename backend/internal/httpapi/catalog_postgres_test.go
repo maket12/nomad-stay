@@ -3,6 +3,7 @@ package httpapi
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -59,6 +60,73 @@ func TestCatalogWithPostgres(t *testing.T) {
 		if details.Rooms == nil || len(details.Rooms) != 0 {
 			t.Errorf("want an empty list when the stay includes the busy night, got %+v", details.Rooms)
 		}
+	})
+
+	t.Run("demo catalog scenarios", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			filters string
+			want    map[string]float64
+		}{
+			{
+				name:    "compare different prices and Wi-Fi speeds",
+				filters: `{"max_total_price":1000,"min_wifi_mbps":40,"has_verified_workspace":true}`,
+				want:    map[string]float64{"Lotus Courtyard Rooms": 325, "Saigon Work Studio": 625, "Skyline Desk Suites": 940},
+			},
+			{
+				name:    "speed threshold above every measurement",
+				filters: `{"min_wifi_mbps":200}`,
+			},
+			{
+				name:    "fastest option after lowering the threshold",
+				filters: `{"min_wifi_mbps":180}`,
+				want:    map[string]float64{"Skyline Desk Suites": 940},
+			},
+			{
+				name:    "workspaces with and without a measurement",
+				filters: `{"max_total_price":450,"has_verified_workspace":true}`,
+				want:    map[string]float64{"Lotus Courtyard Rooms": 325, "Lantern House Coliving": 410},
+			},
+			{
+				name:    "exclude unmeasured Wi-Fi when filtering by speed",
+				filters: `{"max_total_price":450,"min_wifi_mbps":1,"has_verified_workspace":true}`,
+				want:    map[string]float64{"Lotus Courtyard Rooms": 325},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				body := fmt.Sprintf(`{
+					"city":"Ho Chi Minh City","check_in":"2027-01-15","check_out":"2027-01-25","guests":2,"filters":%s
+				}`, tc.filters)
+				var response searchResponse
+				readCatalogJSON(t, handler, http.MethodPost, "/api/v1/properties/search", body, &response)
+				if response.Items == nil || len(response.Items) != len(tc.want) || response.Meta.TotalFound != len(tc.want) {
+					t.Fatalf("want %d demo offers, got %+v", len(tc.want), response)
+				}
+				for _, item := range response.Items {
+					if price, ok := tc.want[item.Title]; !ok || !item.IsDemo || item.Pricing.FinalTotalPrice != price {
+						t.Errorf("unexpected demo offer: %+v", item)
+					}
+				}
+			})
+		}
+
+		t.Run("details keep unmeasured Wi-Fi unknown", func(t *testing.T) {
+			const colivingID = "10000000-0000-4000-8000-000000000007"
+			path := "/api/v1/properties/" + colivingID + "?check_in=2027-01-15&check_out=2027-01-25&guests=2"
+			var details propertyResponse
+			readCatalogJSON(t, handler, http.MethodGet, path, "", &details)
+			metrics := details.NomadMetrics
+			if metrics.WiFiDownloadMbps != nil || metrics.LastVerifiedAt != nil || metrics.WiFiSource != nil {
+				t.Errorf("want no Wi-Fi measurement, got %+v", metrics)
+			}
+			if metrics.HasVerifiedWorkspace == nil || !*metrics.HasVerifiedWorkspace {
+				t.Errorf("want a confirmed workspace, got %+v", metrics)
+			}
+			if len(details.Rooms) != 1 || details.Rooms[0].Pricing.FinalTotalPrice != 410 {
+				t.Errorf("want one room for two guests at 410 USD, got %+v", details.Rooms)
+			}
+		})
 	})
 }
 
