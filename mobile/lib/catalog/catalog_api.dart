@@ -276,6 +276,36 @@ class CatalogApi {
     }
   }
 
+  Future<List<BookingSummary>> myBookings() async {
+    final response = await _send(
+      _client.get(
+        _baseUrl.resolve('/api/v1/me/bookings'),
+        headers: _bookingHeaders,
+      ),
+    );
+
+    switch (response.statusCode) {
+      case 200:
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic> && decoded['items'] is List) {
+          return (decoded['items'] as List)
+              .map(
+                (item) => BookingSummary.fromJson(item as Map<String, dynamic>),
+              )
+              .toList(growable: false);
+        }
+        throw const FormatException('Expected a booking list from the API');
+      case 401:
+        if (_session.value != null) {
+          _session.value = null;
+          throw const SessionExpiredException();
+        }
+        throw const CatalogException('Требуется вход в аккаунт');
+      default:
+        throw const CatalogException('Не удалось загрузить список броней');
+    }
+  }
+
   Map<String, String> get _bookingHeaders {
     if (_session.value != null && _session.value!.isExpired) {
       _session.value = null;

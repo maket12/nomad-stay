@@ -4,6 +4,7 @@ import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
 import 'login_page.dart';
+import 'my_bookings_page.dart';
 import 'reservation_page.dart';
 import 'results_page.dart';
 
@@ -128,7 +129,13 @@ class _SearchPageState extends State<SearchPage> {
                 tooltip: session.email,
                 icon: const Icon(Icons.account_circle_outlined),
                 onSelected: (value) {
-                  if (value == 'logout') {
+                  if (value == 'bookings') {
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MyBookingsPage(api: widget.api),
+                      ),
+                    );
+                  } else if (value == 'logout') {
                     widget.api.logout();
                   }
                 },
@@ -136,6 +143,10 @@ class _SearchPageState extends State<SearchPage> {
                   PopupMenuItem<String>(
                     enabled: false,
                     child: Text(session.email),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'bookings',
+                    child: Text('Мои брони'),
                   ),
                   const PopupMenuItem<String>(
                     value: 'logout',

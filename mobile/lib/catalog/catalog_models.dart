@@ -191,13 +191,7 @@ class AuthSession {
 class BookingHold {
   BookingHold.fromJson(Map<String, dynamic> json)
     : id = json['booking_id'] as String,
-      status = switch (json['status']) {
-        'pending_payment' => BookingStatus.pendingPayment,
-        'confirmed' => BookingStatus.confirmed,
-        'payment_failed' => BookingStatus.paymentFailed,
-        'expired' => BookingStatus.expired,
-        _ => throw const FormatException('Unknown booking status'),
-      },
+      status = _bookingStatusFromJson(json['status']),
       expiresAt = DateTime.parse(json['hold_expires_at'] as String),
       currency = json['currency'] as String,
       pricing = Pricing.fromJson(json['pricing'] as Map<String, dynamic>);
@@ -208,3 +202,34 @@ class BookingHold {
   final String currency;
   final Pricing pricing;
 }
+
+class BookingSummary {
+  BookingSummary.fromJson(Map<String, dynamic> json)
+    : id = json['booking_id'] as String,
+      roomId = json['room_id'] as String,
+      checkIn = DateTime.parse(json['check_in'] as String),
+      checkOut = DateTime.parse(json['check_out'] as String),
+      guests = json['guests'] as int,
+      status = _bookingStatusFromJson(json['status']),
+      expiresAt = DateTime.parse(json['hold_expires_at'] as String),
+      currency = json['currency'] as String,
+      pricing = Pricing.fromJson(json['pricing'] as Map<String, dynamic>);
+
+  final String id;
+  final String roomId;
+  final DateTime checkIn;
+  final DateTime checkOut;
+  final int guests;
+  final BookingStatus status;
+  final DateTime expiresAt;
+  final String currency;
+  final Pricing pricing;
+}
+
+BookingStatus _bookingStatusFromJson(Object? value) => switch (value) {
+  'pending_payment' => BookingStatus.pendingPayment,
+  'confirmed' => BookingStatus.confirmed,
+  'payment_failed' => BookingStatus.paymentFailed,
+  'expired' => BookingStatus.expired,
+  _ => throw const FormatException('Unknown booking status'),
+};
