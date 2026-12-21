@@ -7,22 +7,10 @@ import '../catalog_models.dart';
 import 'catalog_widgets.dart';
 
 class ReservationPage extends StatefulWidget {
-  const ReservationPage({
-    super.key,
-    required this.roomName,
-    required this.query,
-    required this.reserve,
-    required this.submitDemoPayment,
-  });
+  const ReservationPage({super.key, required this.api, required this.attempt});
 
-  final String roomName;
-  final SearchQuery query;
-  final Future<BookingHold> Function(bool renew) reserve;
-  final Future<BookingHold> Function(
-    String bookingId,
-    DemoPaymentOutcome outcome,
-  )
-  submitDemoPayment;
+  final CatalogApi api;
+  final ReservationAttempt attempt;
 
   @override
   State<ReservationPage> createState() => _ReservationPageState();
@@ -39,12 +27,12 @@ class _ReservationPageState extends State<ReservationPage> {
   @override
   void initState() {
     super.initState();
-    _hold = _reserve(renew: false);
+    _hold = Future.microtask(() => _reserve(renew: false));
   }
 
   Future<BookingHold> _reserve({required bool renew}) async {
     _timer?.cancel();
-    final hold = await widget.reserve(renew);
+    final hold = await widget.api.reserveAttempt(widget.attempt, renew: renew);
     if (mounted &&
         hold.status == BookingStatus.pendingPayment &&
         hold.expiresAt.isAfter(DateTime.now())) {
@@ -79,7 +67,11 @@ class _ReservationPageState extends State<ReservationPage> {
     });
 
     try {
-      final result = await widget.submitDemoPayment(hold.id, outcome);
+      final result = await widget.api.payForAttempt(
+        widget.attempt,
+        hold.id,
+        outcome,
+      );
       if (!mounted) return;
       _timer?.cancel();
       setState(() {
@@ -141,11 +133,11 @@ class _ReservationPageState extends State<ReservationPage> {
             ? BookingStatus.expired
             : hold.status;
         final textTheme = Theme.of(context).textTheme;
-        final query = widget.query;
+        final query = widget.attempt.query;
         final paymentError = _paymentError;
         return CatalogBody(
           children: [
-            Text(widget.roomName, style: textTheme.headlineSmall),
+            Text(widget.attempt.room.name, style: textTheme.headlineSmall),
             Text('${dateLabel(query.checkIn)} — ${dateLabel(query.checkOut)}'),
             Text('Гостей: ${query.guests}'),
             const SizedBox(height: 12),
@@ -200,6 +192,7 @@ class _ReservationPageState extends State<ReservationPage> {
               ],
             ],
             if (!_isSubmittingPayment &&
+                paymentError == null &&
                 (status == BookingStatus.expired ||
                     status == BookingStatus.paymentFailed)) ...[
               const SizedBox(height: 16),

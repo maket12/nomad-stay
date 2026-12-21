@@ -70,9 +70,9 @@ void main() {
           case '/api/v1/properties/$studioId':
             return reply(studioDetails);
           case '/api/v1/bookings':
-            expect(request.method, 'POST');
-            expect(request.headers['authorization'], 'Bearer demo-token');
-            expect(jsonDecode(request.body), {
+            expectSync(request.method, 'POST');
+            expectSync(request.headers['authorization'], 'Bearer demo-token');
+            expectSync(jsonDecode(request.body), {
               'room_id': 'room-1',
               'check_in': '2027-01-15',
               'check_out': '2027-01-25',
@@ -121,7 +121,11 @@ void main() {
       expect(find.text('Срок резерва истёк'), findsOneWidget);
       expect(find.text('expired-booking'), findsOneWidget);
       expect(find.textContaining('До конца резерва'), findsNothing);
-      await tester.tap(find.text('Зарезервировать снова'));
+      final renew = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Зарезервировать снова'),
+      );
+      renew.onPressed!();
+      renew.onPressed!();
       await tester.pumpAndSettle();
 
       expect(bookingKeys, hasLength(3));
@@ -136,6 +140,63 @@ void main() {
       expect(find.text('О жилье'), findsOneWidget);
     },
   );
+  testWidgets(
+    'a lost reservation response can be recovered after leaving the property',
+    (tester) async {
+      final keys = <String>[];
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/properties/search':
+            return reply(studioSearch);
+          case '/api/v1/properties/$studioId':
+            return reply(
+              keys.isEmpty ? studioDetails : {...studioDetails, 'rooms': []},
+            );
+          case '/api/v1/bookings':
+            keys.add(request.headers['idempotency-key']!);
+            if (keys.length == 1) throw http.ClientException('response lost');
+            return reply({
+              'booking_id': 'original-booking',
+              'status': 'pending_payment',
+              'hold_expires_at': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 5))
+                  .toIso8601String(),
+              'currency': 'USD',
+              'pricing': studioPricing,
+            });
+          default:
+            fail('Unexpected request: ${request.url}');
+        }
+      });
+      await openApp(tester, client, demoBookingToken: 'demo-token');
+      await findHousing(tester);
+      await tester.tap(find.text('Saigon Work Studio'));
+      await tester.pumpAndSettle();
+      final reserve = find.widgetWithText(FilledButton, 'Зарезервировать');
+      await tester.ensureVisible(reserve);
+      await tester.tap(reserve);
+      await tester.pumpAndSettle();
+      expect(find.text('Нет соединения с сервером'), findsOneWidget);
+
+      for (var i = 0; i < 3; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      final resume = find.text('Продолжить бронирование');
+      expect(resume, findsOneWidget);
+      await tester.ensureVisible(resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+
+      expect(find.text('original-booking'), findsOneWidget);
+      expect(keys, hasLength(2));
+      expect(keys.first, keys.last);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    },
+  );
+
   for (final (label, outcome, status, message) in [
     ('Оплатить', 'success', 'confirmed', 'Бронь подтверждена'),
     ('Отменить резерв', 'failure', 'payment_failed', 'Резерв отменён'),
@@ -154,6 +215,7 @@ void main() {
         'pricing': {...studioPricing, 'payable_now': 610},
       };
       var payments = 0;
+      var confirmed = false;
       final bookingKeys = <String>[];
       final client = MockClient((request) async {
         switch (request.url.path) {
@@ -165,9 +227,11 @@ void main() {
             bookingKeys.add(request.headers['idempotency-key']!);
             return reply({
               ...booking,
-              'booking_id': 'booking-${bookingKeys.length}',
-              'status': 'pending_payment',
-            }, status: 201);
+              'booking_id': confirmed
+                  ? 'booking-1'
+                  : 'booking-${bookingKeys.length}',
+              'status': confirmed ? 'confirmed' : 'pending_payment',
+            }, status: confirmed ? 200 : 201);
           case '/api/v1/bookings/booking-1/demo-payment':
             payments++;
             expect(request.method, 'POST');
@@ -206,6 +270,7 @@ void main() {
       expect(failure.onPressed, isNull);
       expect(payments, 1);
 
+      confirmed = outcome == 'success';
       response.complete(reply({...booking, 'status': status}));
       await tester.pumpAndSettle();
 
@@ -228,6 +293,20 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      if (confirmed) {
+        for (var i = 0; i < 2; i++) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        final open = find.text('Открыть подтверждённую бронь');
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        expect(find.text('Бронь подтверждена'), findsOneWidget);
+        expect(find.text('booking-1'), findsOneWidget);
+        expect(bookingKeys, hasLength(2));
+        expect(bookingKeys.first, bookingKeys.last);
+      }
     });
   }
 

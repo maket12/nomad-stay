@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'catalog_models.dart';
@@ -16,6 +17,88 @@ class CatalogApi {
   final Uri _baseUrl;
   final http.Client _client;
   final String _demoBookingToken;
+  final _activeReservations = ValueNotifier<List<ReservationAttempt>>([]);
+
+  ValueListenable<List<ReservationAttempt>> get activeReservations =>
+      _activeReservations;
+
+  ReservationAttempt reservationFor(
+    String propertyTitle,
+    RoomOffer room,
+    SearchQuery query,
+  ) {
+    for (final attempt in _activeReservations.value) {
+      final stay = attempt.query;
+      if (attempt.room.id == room.id &&
+          stay.checkIn == query.checkIn &&
+          stay.checkOut == query.checkOut &&
+          stay.guests == query.guests) {
+        return attempt;
+      }
+    }
+    return ReservationAttempt._(propertyTitle, room, query);
+  }
+
+  Future<BookingHold> reserveAttempt(
+    ReservationAttempt attempt, {
+    required bool renew,
+  }) async {
+    if (_demoBookingToken.isEmpty) {
+      throw const CatalogException('Демобронирование не настроено');
+    }
+    final alreadyActive = _activeReservations.value.contains(attempt);
+    if (renew) attempt._key = newBookingKey();
+    final key = attempt._key;
+    if (!alreadyActive) {
+      _activeReservations.value = [..._activeReservations.value, attempt];
+    }
+
+    try {
+      final hold = await reserveRoom(attempt.room.id, attempt.query, key);
+      _applyReservationStatus(attempt, key, hold.status);
+      return hold;
+    } on RoomUnavailableException {
+      _finishReservation(attempt, key);
+      rethrow;
+    } on _BookingRejectedException {
+      if (!alreadyActive || renew) _finishReservation(attempt, key);
+      rethrow;
+    }
+  }
+
+  Future<BookingHold> payForAttempt(
+    ReservationAttempt attempt,
+    String bookingId,
+    DemoPaymentOutcome outcome,
+  ) async {
+    final key = attempt._key;
+    final result = await submitDemoPayment(bookingId, outcome);
+    _applyReservationStatus(attempt, key, result.status);
+    return result;
+  }
+
+  void _applyReservationStatus(
+    ReservationAttempt attempt,
+    String key,
+    BookingStatus status,
+  ) {
+    if (attempt._key != key) return;
+    if (status == BookingStatus.confirmed && !attempt.isConfirmed) {
+      attempt._isConfirmed = true;
+      _activeReservations.value = [..._activeReservations.value];
+    } else if (status == BookingStatus.expired ||
+        status == BookingStatus.paymentFailed) {
+      _finishReservation(attempt, key);
+    }
+  }
+
+  void _finishReservation(ReservationAttempt attempt, String key) {
+    if (attempt._key != key) return;
+    _activeReservations.value = [
+      for (final active in _activeReservations.value)
+        if (!identical(active, attempt)) active,
+    ];
+  }
 
   Future<SearchResult> search(SearchQuery query) async {
     final json = await _read(
@@ -73,9 +156,11 @@ class CatalogApi {
       case 201:
         return _decodeBooking(response);
       case 400:
-        throw const CatalogException('Проверьте даты и число гостей');
+        throw const _BookingRejectedException('Проверьте даты и число гостей');
       case 401:
-        throw const CatalogException('Сервер отклонил токен демобронирования');
+        throw const _BookingRejectedException(
+          'Сервер отклонил токен демобронирования',
+        );
       case 404:
       case 409:
         throw const RoomUnavailableException();
@@ -144,10 +229,26 @@ class CatalogApi {
   }
 }
 
+class ReservationAttempt {
+  ReservationAttempt._(this.propertyTitle, this.room, this.query);
+
+  final String propertyTitle;
+  final RoomOffer room;
+  final SearchQuery query;
+  String _key = newBookingKey();
+  bool _isConfirmed = false;
+
+  bool get isConfirmed => _isConfirmed;
+}
+
 class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
+}
+
+class _BookingRejectedException extends CatalogException {
+  const _BookingRejectedException(super.message);
 }
 
 class RoomUnavailableException extends CatalogException {

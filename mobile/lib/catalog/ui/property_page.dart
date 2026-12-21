@@ -25,7 +25,7 @@ class PropertyPage extends StatefulWidget {
 
 class _PropertyPageState extends State<PropertyPage> {
   late Future<PropertyDetails> _details;
-  final _bookingKeys = <String, String>{};
+  bool _openingReservation = false;
 
   @override
   void initState() {
@@ -41,23 +41,23 @@ class _PropertyPageState extends State<PropertyPage> {
   }
 
   Future<void> _openReservation(RoomOffer room) async {
-    final chooseAnotherRoom = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => ReservationPage(
-          roomName: room.name,
-          query: widget.query,
-          submitDemoPayment: widget.api.submitDemoPayment,
-          reserve: (renew) {
-            if (renew) _bookingKeys.remove(room.id);
-            final key = _bookingKeys.putIfAbsent(room.id, newBookingKey);
-            return widget.api.reserveRoom(room.id, widget.query, key);
-          },
-        ),
-      ),
+    if (_openingReservation) return;
+    _openingReservation = true;
+    final attempt = widget.api.reservationFor(
+      widget.property.title,
+      room,
+      widget.query,
     );
-    if (!mounted || chooseAnotherRoom != true) return;
-    _bookingKeys.remove(room.id);
-    _refreshDetails();
+    try {
+      final chooseAnotherRoom = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => ReservationPage(api: widget.api, attempt: attempt),
+        ),
+      );
+      if (mounted && chooseAnotherRoom == true) _refreshDetails();
+    } finally {
+      _openingReservation = false;
+    }
   }
 
   @override
