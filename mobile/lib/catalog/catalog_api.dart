@@ -16,6 +16,8 @@ class CatalogApi {
   final Uri _baseUrl;
   final http.Client _client;
   final String _demoBookingToken;
+  final _reservationAttempts =
+      <_PropertyStay, Map<String, _ReservationAttempt>>{};
 
   Future<SearchResult> search(SearchQuery query) async {
     final json = await _read(
@@ -61,7 +63,7 @@ class CatalogApi {
     String idempotencyKey,
   ) async {
     if (_demoBookingToken.isEmpty) {
-      throw const CatalogException('Демобронирование не настроено');
+      throw const _ReservationRejected('Демобронирование не настроено');
     }
     final response = await _send(
       _client.post(
@@ -81,14 +83,64 @@ class CatalogApi {
         final json = jsonDecode(utf8.decode(response.bodyBytes));
         return BookingHold.fromJson(json as Map<String, dynamic>);
       case 400:
-        throw const CatalogException('Проверьте даты и число гостей');
+        throw const _ReservationRejected('Проверьте даты и число гостей');
       case 401:
-        throw const CatalogException('Сервер отклонил токен демобронирования');
+        throw const _ReservationRejected(
+          'Сервер отклонил токен демобронирования',
+        );
       case 404:
       case 409:
-        throw const CatalogException('Номер больше недоступен на эти даты');
+        throw const _ReservationRejected('Номер больше недоступен на эти даты');
       default:
         throw const CatalogException('Сервис бронирования временно недоступен');
+    }
+  }
+
+  List<RoomOffer> resumableRooms(String propertyId, SearchQuery query) {
+    final attempts = _reservationAttempts[_propertyStay(propertyId, query)];
+    if (attempts == null) return [];
+
+    final now = DateTime.now();
+    return [
+      for (final attempt in attempts.values)
+        if (attempt.canResume(now)) attempt.room,
+    ];
+  }
+
+  Future<BookingHold> reserveOffer(
+    String propertyId,
+    RoomOffer room,
+    SearchQuery query, {
+    required bool renew,
+  }) {
+    final attempts = _reservationAttempts.putIfAbsent(
+      _propertyStay(propertyId, query),
+      () => {},
+    );
+    if (renew) attempts.remove(room.id);
+    final attempt = attempts.putIfAbsent(
+      room.id,
+      () => _ReservationAttempt(room),
+    );
+    return attempt.request ??= _reserveAttempt(attempts, attempt, query);
+  }
+
+  Future<BookingHold> _reserveAttempt(
+    Map<String, _ReservationAttempt> attempts,
+    _ReservationAttempt attempt,
+    SearchQuery query,
+  ) async {
+    try {
+      final hold = await reserveRoom(attempt.room.id, query, attempt.key);
+      attempt.hold = hold;
+      return hold;
+    } on _ReservationRejected {
+      if (identical(attempts[attempt.room.id], attempt)) {
+        attempts.remove(attempt.room.id);
+      }
+      rethrow;
+    } finally {
+      attempt.request = null;
     }
   }
 
@@ -107,6 +159,31 @@ class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
+}
+
+class _ReservationRejected extends CatalogException {
+  const _ReservationRejected(super.message);
+}
+
+typedef _PropertyStay = (String, DateTime, DateTime, int);
+
+_PropertyStay _propertyStay(String propertyId, SearchQuery query) =>
+    (propertyId, query.checkIn, query.checkOut, query.guests);
+
+class _ReservationAttempt {
+  _ReservationAttempt(this.room);
+
+  final RoomOffer room;
+  final String key = newBookingKey();
+  Future<BookingHold>? request;
+  BookingHold? hold;
+
+  bool canResume(DateTime now) {
+    final result = hold;
+    return result == null ||
+        (result.status == BookingStatus.pendingPayment &&
+            result.expiresAt.isAfter(now));
+  }
 }
 
 String newBookingKey() {

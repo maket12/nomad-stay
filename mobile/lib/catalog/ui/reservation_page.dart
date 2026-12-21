@@ -46,7 +46,8 @@ class _ReservationPageState extends State<ReservationPage> {
     return hold;
   }
 
-  void _retry({required bool renew}) {
+  void _retry(Future<BookingHold> shownRequest, {required bool renew}) {
+    if (!identical(_hold, shownRequest)) return;
     final request = _reserve(renew: renew);
     setState(() {
       _hold = request;
@@ -65,6 +66,7 @@ class _ReservationPageState extends State<ReservationPage> {
     body: FutureBuilder<BookingHold>(
       future: _hold,
       builder: (context, snapshot) {
+        final shownRequest = _hold;
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(
             child: CircularProgressIndicator(
@@ -81,7 +83,7 @@ class _ReservationPageState extends State<ReservationPage> {
                 ? error.message
                 : 'Не удалось прочитать ответ сервера. Попробуйте ещё раз',
             action: 'Повторить',
-            onAction: () => _retry(renew: false),
+            onAction: () => _retry(shownRequest, renew: false),
           );
         }
 
@@ -118,7 +120,7 @@ class _ReservationPageState extends State<ReservationPage> {
                 status == BookingStatus.paymentFailed) ...[
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => _retry(renew: true),
+                onPressed: () => _retry(shownRequest, renew: true),
                 child: const Text('Зарезервировать снова'),
               ),
             ],
