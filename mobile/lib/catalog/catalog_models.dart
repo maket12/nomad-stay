@@ -159,6 +159,35 @@ enum BookingStatus { pendingPayment, confirmed, paymentFailed, expired }
 
 enum DemoPaymentOutcome { success, failure }
 
+class AuthSession {
+  AuthSession({
+    required this.email,
+    required this.accessToken,
+    required this.tokenType,
+    required this.expiresIn,
+    DateTime? issuedAt,
+  }) : expiresAt = (issuedAt ?? DateTime.now()).add(
+         Duration(seconds: expiresIn),
+       );
+
+  factory AuthSession.fromJson(Map<String, dynamic> json, String email) {
+    return AuthSession(
+      email: email.trim(),
+      accessToken: json['access_token'] as String,
+      tokenType: (json['token_type'] as String?) ?? 'Bearer',
+      expiresIn: json['expires_in'] as int,
+    );
+  }
+
+  final String email;
+  final String accessToken;
+  final String tokenType;
+  final int expiresIn;
+  final DateTime expiresAt;
+
+  bool get isExpired => !expiresAt.isAfter(DateTime.now());
+}
+
 class BookingHold {
   BookingHold.fromJson(Map<String, dynamic> json)
     : id = json['booking_id'] as String,
