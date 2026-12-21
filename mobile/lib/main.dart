@@ -9,9 +9,14 @@ void main() {
     'API_BASE_URL',
     defaultValue: 'http://10.0.2.2:8080',
   );
+  const demoBookingToken = String.fromEnvironment('NOMADSTAY_DEMO_TOKEN');
   runApp(
     NomadStayApp(
-      api: CatalogApi(baseUrl: Uri.parse(apiUrl), client: http.Client()),
+      api: CatalogApi(
+        baseUrl: Uri.parse(apiUrl),
+        client: http.Client(),
+        demoBookingToken: demoBookingToken,
+      ),
     ),
   );
 }

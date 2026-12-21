@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
+import 'reservation_page.dart';
 
 class PropertyPage extends StatefulWidget {
   const PropertyPage({
@@ -29,6 +30,24 @@ class _PropertyPageState extends State<PropertyPage> {
   void initState() {
     super.initState();
     _details = widget.api.details(widget.property.id, widget.query);
+  }
+
+  Future<void> _openReservation(RoomOffer room) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReservationPage(
+          roomName: room.name,
+          query: widget.query,
+          reserve: (renew) => widget.api.reserveOffer(
+            widget.property.id,
+            room,
+            widget.query,
+            renew: renew,
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -64,6 +83,11 @@ class _PropertyPageState extends State<PropertyPage> {
 
         final details = snapshot.requireData;
         final property = details.property;
+        final resumable = widget.api.resumableRooms(property.id, widget.query);
+        final reservedRoomIds = resumable.map((room) => room.id).toSet();
+        final available = details.rooms.where(
+          (room) => !reservedRoomIds.contains(room.id),
+        );
         final metrics = property.metrics;
         final textTheme = Theme.of(context).textTheme;
         return CatalogBody(
@@ -87,19 +111,30 @@ class _PropertyPageState extends State<PropertyPage> {
             if (metrics.wifiSource case final source?) Text(source),
             const SizedBox(height: 6),
             Text(workspaceLabel(metrics.hasVerifiedWorkspace)),
+            if (resumable.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              for (final room in resumable) ...[
+                Text(room.name, style: textTheme.titleMedium),
+                OutlinedButton(
+                  onPressed: () => _openReservation(room),
+                  child: const Text('Продолжить бронирование'),
+                ),
+              ],
+            ],
             const SizedBox(height: 24),
             Text('Доступные номера', style: textTheme.titleLarge),
             Text(
               '${dateLabel(widget.query.checkIn)} — ${dateLabel(widget.query.checkOut)}',
             ),
             const SizedBox(height: 10),
-            if (details.rooms.isEmpty)
+            if (available.isEmpty)
               const Text('На выбранные даты нет доступных номеров'),
-            for (final room in details.rooms)
+            for (final room in available)
               _RoomCard(
                 key: ValueKey(room.id),
                 room: room,
                 currency: widget.currency,
+                onReserve: () => _openReservation(room),
               ),
           ],
         );
@@ -109,10 +144,16 @@ class _PropertyPageState extends State<PropertyPage> {
 }
 
 class _RoomCard extends StatelessWidget {
-  const _RoomCard({super.key, required this.room, required this.currency});
+  const _RoomCard({
+    super.key,
+    required this.room,
+    required this.currency,
+    required this.onReserve,
+  });
 
   final RoomOffer room;
   final String currency;
+  final VoidCallback onReserve;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +182,11 @@ class _RoomCard extends StatelessWidget {
               _amount('Оплата на месте', pricing.payableAtProperty),
             if (pricing.refundableDeposit > 0)
               _amount('Возвратный депозит', pricing.refundableDeposit),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: onReserve,
+              child: const Text('Зарезервировать'),
+            ),
           ],
         ),
       ),
