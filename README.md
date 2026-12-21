@@ -157,3 +157,26 @@ go test -count=1 -run 'Test(Auth|Catalog|Bookings|Profile)WithPostgres' ./...
 $env:NOMADSTAY_API_TEST_URL = 'http://127.0.0.1:8080'
 flutter test test/catalog_live_test.dart
 ```
+
+## Сборка Android APK через GitHub Actions
+
+Если локально нет Android Studio / Flutter SDK, APK собирается в GitHub Actions ([android-apk.yml](.github/workflows/android-apk.yml))
+
+1. Откройте вкладку **Actions** в репозитории и выберите workflow **Build Android APK**
+2. Нажмите **Run workflow** (при необходимости укажите `api_base_url`; по умолчанию используется `http://10.0.2.2:8080` для эмулятора Android)
+3. После завершения скачайте артефакт `nomad-stay-debug-apk` (`app-debug.apk`)
+
+## Сценарий показа
+
+- **Объект:** `Saigon Work Studio` (Хошимин)
+- **Даты:** `15–25 января 2027` (10 ночей)
+- **Гости:** `2`
+- **Фильтры:** бюджет до `625 USD`, Wi-Fi от `50 Мбит/с`, рабочее место включено
+
+Порядок показа:
+1. Запустить PostgreSQL, применить миграции (`001_catalog.sql`, `002_bookings.sql`, `003_users.sql`, `seed.sql`) и стартовать Go API с `AUTH_JWT_SECRET`
+2. Открыть приложение: поиск доступен сразу без входа
+3. Найти `Saigon Work Studio` на `15–25 января 2027` и открыть карточку объекта
+4. Нажать **Войти** и авторизоваться по email (неверный пароль показывает понятное сообщение об ошибке)
+5. Зарезервировать номер, выполнить тестовую оплату и подтвердить бронь
+6. Открыть меню аккаунта → **Мои брони** и показать созданную бронь с датами, итоговой суммой и статусом `Подтверждена`
