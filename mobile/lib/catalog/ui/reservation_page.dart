@@ -7,16 +7,10 @@ import '../catalog_models.dart';
 import 'catalog_widgets.dart';
 
 class ReservationPage extends StatefulWidget {
-  const ReservationPage({
-    super.key,
-    required this.roomName,
-    required this.query,
-    required this.reserve,
-  });
+  const ReservationPage({super.key, required this.api, required this.attempt});
 
-  final String roomName;
-  final SearchQuery query;
-  final Future<BookingHold> Function(bool renew) reserve;
+  final CatalogApi api;
+  final ReservationAttempt attempt;
 
   @override
   State<ReservationPage> createState() => _ReservationPageState();
@@ -25,16 +19,20 @@ class ReservationPage extends StatefulWidget {
 class _ReservationPageState extends State<ReservationPage> {
   late Future<BookingHold> _hold;
   Timer? _timer;
+  BookingHold? _paymentResult;
+  DemoPaymentOutcome? _submittedOutcome;
+  String? _paymentError;
+  bool _isSubmittingPayment = false;
 
   @override
   void initState() {
     super.initState();
-    _hold = _reserve(renew: false);
+    _hold = Future.microtask(() => _reserve(renew: false));
   }
 
   Future<BookingHold> _reserve({required bool renew}) async {
     _timer?.cancel();
-    final hold = await widget.reserve(renew);
+    final hold = await widget.api.reserveAttempt(widget.attempt, renew: renew);
     if (mounted &&
         hold.status == BookingStatus.pendingPayment &&
         hold.expiresAt.isAfter(DateTime.now())) {
@@ -47,11 +45,48 @@ class _ReservationPageState extends State<ReservationPage> {
   }
 
   void _retry(Future<BookingHold> shownRequest, {required bool renew}) {
-    if (!identical(_hold, shownRequest)) return;
+    if (_isSubmittingPayment || !identical(_hold, shownRequest)) return;
     final request = _reserve(renew: renew);
     setState(() {
       _hold = request;
+      _paymentResult = null;
+      _submittedOutcome = null;
+      _paymentError = null;
     });
+  }
+
+  Future<void> _submitPayment(
+    BookingHold hold,
+    DemoPaymentOutcome outcome,
+  ) async {
+    if (_isSubmittingPayment || _paymentResult != null) return;
+    setState(() {
+      _submittedOutcome = outcome;
+      _paymentError = null;
+      _isSubmittingPayment = true;
+    });
+
+    try {
+      final result = await widget.api.payForAttempt(
+        widget.attempt,
+        hold.id,
+        outcome,
+      );
+      if (!mounted) return;
+      _timer?.cancel();
+      setState(() {
+        _paymentResult = result;
+        _isSubmittingPayment = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _paymentError = error is CatalogException
+            ? error.message
+            : 'Не удалось прочитать результат оплаты';
+        _isSubmittingPayment = false;
+      });
+    }
   }
 
   @override
@@ -62,7 +97,7 @@ class _ReservationPageState extends State<ReservationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Резерв номера')),
+    appBar: AppBar(title: const Text('Статус брони')),
     body: FutureBuilder<BookingHold>(
       future: _hold,
       builder: (context, snapshot) {
@@ -76,18 +111,21 @@ class _ReservationPageState extends State<ReservationPage> {
         }
         if (snapshot.hasError) {
           final error = snapshot.error;
+          final roomUnavailable = error is RoomUnavailableException;
           return CatalogNotice(
             icon: Icons.error_outline,
             title: 'Не удалось зарезервировать номер',
             message: error is CatalogException
                 ? error.message
                 : 'Не удалось прочитать ответ сервера. Попробуйте ещё раз',
-            action: 'Повторить',
-            onAction: () => _retry(shownRequest, renew: false),
+            action: roomUnavailable ? 'Выбрать другой номер' : 'Повторить',
+            onAction: roomUnavailable
+                ? () => Navigator.of(context).pop(true)
+                : () => _retry(shownRequest, renew: false),
           );
         }
 
-        final hold = snapshot.requireData;
+        final hold = _paymentResult ?? snapshot.requireData;
         final remaining = hold.expiresAt.difference(DateTime.now());
         final status =
             hold.status == BookingStatus.pendingPayment &&
@@ -95,17 +133,21 @@ class _ReservationPageState extends State<ReservationPage> {
             ? BookingStatus.expired
             : hold.status;
         final textTheme = Theme.of(context).textTheme;
-        final query = widget.query;
+        final query = widget.attempt.query;
+        final paymentError = _paymentError;
         return CatalogBody(
           children: [
-            Text(widget.roomName, style: textTheme.headlineSmall),
+            Text(widget.attempt.room.name, style: textTheme.headlineSmall),
             Text('${dateLabel(query.checkIn)} — ${dateLabel(query.checkOut)}'),
             Text('Гостей: ${query.guests}'),
+            const SizedBox(height: 12),
+            const Text('Номер брони'),
+            SelectableText(hold.id),
             const SizedBox(height: 24),
             Text(switch (status) {
               BookingStatus.pendingPayment => 'Номер зарезервирован',
               BookingStatus.confirmed => 'Бронь подтверждена',
-              BookingStatus.paymentFailed => 'Оплата не прошла',
+              BookingStatus.paymentFailed => 'Резерв отменён',
               BookingStatus.expired => 'Срок резерва истёк',
             }, style: textTheme.titleLarge),
             if (status == BookingStatus.pendingPayment)
@@ -116,8 +158,43 @@ class _ReservationPageState extends State<ReservationPage> {
               amountLabel(hold.pricing.finalTotalPrice, hold.currency),
               style: textTheme.titleLarge,
             ),
-            if (status == BookingStatus.expired ||
-                status == BookingStatus.paymentFailed) ...[
+            if (status == BookingStatus.pendingPayment ||
+                _isSubmittingPayment ||
+                paymentError != null) ...[
+              const SizedBox(height: 24),
+              Text('Тестовая оплата', style: textTheme.titleLarge),
+              const Text('К оплате сейчас'),
+              Text(
+                amountLabel(hold.pricing.payableNow, hold.currency),
+                style: textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              if (paymentError != null) ...[
+                Text(paymentError),
+                OutlinedButton(
+                  onPressed: () => _submitPayment(hold, _submittedOutcome!),
+                  child: const Text('Повторить отправку'),
+                ),
+              ] else ...[
+                FilledButton(
+                  onPressed: _isSubmittingPayment
+                      ? null
+                      : () => _submitPayment(hold, DemoPaymentOutcome.success),
+                  child: const Text('Оплатить'),
+                ),
+                OutlinedButton(
+                  onPressed: _isSubmittingPayment
+                      ? null
+                      : () => _submitPayment(hold, DemoPaymentOutcome.failure),
+                  child: const Text('Отменить резерв'),
+                ),
+                if (_isSubmittingPayment) const Text('Отправляем результат…'),
+              ],
+            ],
+            if (!_isSubmittingPayment &&
+                paymentError == null &&
+                (status == BookingStatus.expired ||
+                    status == BookingStatus.paymentFailed)) ...[
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () => _retry(shownRequest, renew: true),

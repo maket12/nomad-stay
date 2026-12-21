@@ -25,6 +25,7 @@ class PropertyPage extends StatefulWidget {
 
 class _PropertyPageState extends State<PropertyPage> {
   late Future<PropertyDetails> _details;
+  bool _openingReservation = false;
 
   @override
   void initState() {
@@ -32,22 +33,31 @@ class _PropertyPageState extends State<PropertyPage> {
     _details = widget.api.details(widget.property.id, widget.query);
   }
 
+  void _refreshDetails() {
+    final details = widget.api.details(widget.property.id, widget.query);
+    setState(() {
+      _details = details;
+    });
+  }
+
   Future<void> _openReservation(RoomOffer room) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReservationPage(
-          roomName: room.name,
-          query: widget.query,
-          reserve: (renew) => widget.api.reserveOffer(
-            widget.property.id,
-            room,
-            widget.query,
-            renew: renew,
-          ),
-        ),
-      ),
+    if (_openingReservation) return;
+    _openingReservation = true;
+    final attempt = widget.api.reservationFor(
+      widget.property.title,
+      room,
+      widget.query,
     );
-    if (mounted) setState(() {});
+    try {
+      final chooseAnotherRoom = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => ReservationPage(api: widget.api, attempt: attempt),
+        ),
+      );
+      if (mounted && chooseAnotherRoom == true) _refreshDetails();
+    } finally {
+      _openingReservation = false;
+    }
   }
 
   @override
@@ -69,25 +79,12 @@ class _PropertyPageState extends State<PropertyPage> {
             title: 'Не удалось открыть карточку',
             message: catalogError(snapshot.error),
             action: 'Повторить',
-            onAction: () {
-              final details = widget.api.details(
-                widget.property.id,
-                widget.query,
-              );
-              setState(() {
-                _details = details;
-              });
-            },
+            onAction: _refreshDetails,
           );
         }
 
         final details = snapshot.requireData;
         final property = details.property;
-        final resumable = widget.api.resumableRooms(property.id, widget.query);
-        final reservedRoomIds = resumable.map((room) => room.id).toSet();
-        final available = details.rooms.where(
-          (room) => !reservedRoomIds.contains(room.id),
-        );
         final metrics = property.metrics;
         final textTheme = Theme.of(context).textTheme;
         return CatalogBody(
@@ -111,25 +108,22 @@ class _PropertyPageState extends State<PropertyPage> {
             if (metrics.wifiSource case final source?) Text(source),
             const SizedBox(height: 6),
             Text(workspaceLabel(metrics.hasVerifiedWorkspace)),
-            if (resumable.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              for (final room in resumable) ...[
-                Text(room.name, style: textTheme.titleMedium),
-                OutlinedButton(
-                  onPressed: () => _openReservation(room),
-                  child: const Text('Продолжить бронирование'),
-                ),
-              ],
-            ],
             const SizedBox(height: 24),
             Text('Доступные номера', style: textTheme.titleLarge),
             Text(
               '${dateLabel(widget.query.checkIn)} — ${dateLabel(widget.query.checkOut)}',
             ),
             const SizedBox(height: 10),
-            if (available.isEmpty)
+            if (details.rooms.isEmpty) ...[
               const Text('На выбранные даты нет доступных номеров'),
-            for (final room in available)
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).popUntil((route) => route.isFirst),
+                child: const Text('Изменить поиск'),
+              ),
+            ],
+            for (final room in details.rooms)
               _RoomCard(
                 key: ValueKey(room.id),
                 room: room,

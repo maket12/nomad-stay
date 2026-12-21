@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
+import 'reservation_page.dart';
 import 'results_page.dart';
 
 class SearchPage extends StatefulWidget {
@@ -26,6 +27,7 @@ class _SearchPageState extends State<SearchPage> {
   );
   var _needsWorkspace = false;
   var _invalidDates = false;
+  var _openingReservation = false;
 
   double? get _maxTotal =>
       double.tryParse(_budget.text.replaceAll(',', '.').trim());
@@ -86,6 +88,20 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  Future<void> _resumeReservation(ReservationAttempt attempt) async {
+    if (_openingReservation) return;
+    _openingReservation = true;
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => ReservationPage(api: widget.api, attempt: attempt),
+        ),
+      );
+    } finally {
+      _openingReservation = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -103,6 +119,26 @@ class _SearchPageState extends State<SearchPage> {
             ),
             const SizedBox(height: 8),
             const Text('Демокаталог жилья в Хошимине'),
+            ValueListenableBuilder<List<ReservationAttempt>>(
+              valueListenable: widget.api.activeReservations,
+              builder: (context, attempts, child) => Column(
+                children: [
+                  for (final attempt in attempts)
+                    ListTile(
+                      title: Text(
+                        attempt.isConfirmed
+                            ? 'Открыть подтверждённую бронь'
+                            : 'Продолжить бронирование',
+                      ),
+                      subtitle: Text(
+                        '${attempt.propertyTitle} · ${attempt.room.name} · '
+                        '${dateLabel(attempt.query.checkIn)} — ${dateLabel(attempt.query.checkOut)}',
+                      ),
+                      onTap: () => _resumeReservation(attempt),
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
             TextFormField(
               controller: _city,

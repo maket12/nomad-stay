@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -69,9 +70,9 @@ void main() {
           case '/api/v1/properties/$studioId':
             return reply(studioDetails);
           case '/api/v1/bookings':
-            expect(request.method, 'POST');
-            expect(request.headers['authorization'], 'Bearer demo-token');
-            expect(jsonDecode(request.body), {
+            expectSync(request.method, 'POST');
+            expectSync(request.headers['authorization'], 'Bearer demo-token');
+            expectSync(jsonDecode(request.body), {
               'room_id': 'room-1',
               'check_in': '2027-01-15',
               'check_out': '2027-01-25',
@@ -81,7 +82,7 @@ void main() {
             if (bookingKeys.length == 1) return http.Response('', 503);
             final expired = bookingKeys.length == 2;
             return reply({
-              'booking_id': 'booking-1',
+              'booking_id': expired ? 'expired-booking' : 'new-booking',
               'status': expired ? 'expired' : 'pending_payment',
               'hold_expires_at': DateTime.now()
                   .toUtc()
@@ -118,13 +119,18 @@ void main() {
         matches(RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')),
       );
       expect(find.text('Срок резерва истёк'), findsOneWidget);
+      expect(find.text('expired-booking'), findsOneWidget);
       expect(find.textContaining('До конца резерва'), findsNothing);
-      await tester.tap(find.text('Зарезервировать снова'));
-      await tester.tap(find.text('Зарезервировать снова'));
+      final renew = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Зарезервировать снова'),
+      );
+      renew.onPressed!();
+      renew.onPressed!();
       await tester.pumpAndSettle();
 
       expect(bookingKeys, hasLength(3));
       expect(bookingKeys.last, isNot(bookingKeys.first));
+      expect(find.text('new-booking'), findsOneWidget);
       expect(find.text('642 EUR'), findsOneWidget);
       expect(find.text('Подтверждённая сумма за весь срок'), findsOneWidget);
       expect(find.textContaining('До конца резерва'), findsOneWidget);
@@ -134,39 +140,119 @@ void main() {
       expect(find.text('О жилье'), findsOneWidget);
     },
   );
-
   testWidgets(
-    'a lost reservation response can be recovered after reopening the property',
+    'a lost reservation response can be recovered after leaving the property',
     (tester) async {
+      final keys = <String>[];
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/properties/search':
+            return reply(
+              keys.isEmpty
+                  ? studioSearch
+                  : {
+                      'meta': {
+                        'total_found': 0,
+                        'nights': 10,
+                        'currency': 'USD',
+                      },
+                      'items': [],
+                    },
+            );
+          case '/api/v1/properties/$studioId':
+            return reply(
+              keys.isEmpty ? studioDetails : {...studioDetails, 'rooms': []},
+            );
+          case '/api/v1/bookings':
+            keys.add(request.headers['idempotency-key']!);
+            if (keys.length == 1) throw http.ClientException('response lost');
+            return reply({
+              'booking_id': 'original-booking',
+              'status': 'pending_payment',
+              'hold_expires_at': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 5))
+                  .toIso8601String(),
+              'currency': 'USD',
+              'pricing': studioPricing,
+            });
+          default:
+            fail('Unexpected request: ${request.url}');
+        }
+      });
+      await openApp(tester, client, demoBookingToken: 'demo-token');
+      await findHousing(tester);
+      await tester.tap(find.text('Saigon Work Studio'));
+      await tester.pumpAndSettle();
+      final reserve = find.widgetWithText(FilledButton, 'Зарезервировать');
+      await tester.ensureVisible(reserve);
+      await tester.tap(reserve);
+      await tester.pumpAndSettle();
+      expect(find.text('Нет соединения с сервером'), findsOneWidget);
+
+      for (var i = 0; i < 3; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      await findHousing(tester);
+      expect(find.text('Подходящих вариантов нет'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final resume = find.text('Продолжить бронирование');
+      expect(resume, findsOneWidget);
+      await tester.ensureVisible(resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+
+      expect(find.text('original-booking'), findsOneWidget);
+      expect(keys, hasLength(2));
+      expect(keys.first, keys.last);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  for (final (label, outcome, status, message) in [
+    ('Оплатить', 'success', 'confirmed', 'Бронь подтверждена'),
+    ('Отменить резерв', 'failure', 'payment_failed', 'Резерв отменён'),
+  ]) {
+    testWidgets('demo payment sends $outcome once while waiting', (
+      tester,
+    ) async {
+      final response = Completer<http.Response>();
+      final booking = {
+        'booking_id': 'booking-1',
+        'hold_expires_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 5))
+            .toIso8601String(),
+        'currency': 'EUR',
+        'pricing': {...studioPricing, 'payable_now': 610},
+      };
+      var payments = 0;
+      var confirmed = false;
       final bookingKeys = <String>[];
       final client = MockClient((request) async {
         switch (request.url.path) {
           case '/api/v1/properties/search':
             return reply(studioSearch);
           case '/api/v1/properties/$studioId':
-            return reply(
-              bookingKeys.isEmpty
-                  ? studioDetails
-                  : {...studioDetails, 'rooms': []},
-            );
+            return reply(studioDetails);
           case '/api/v1/bookings':
             bookingKeys.add(request.headers['idempotency-key']!);
-            if (bookingKeys.length == 1) {
-              throw http.ClientException('Lost reservation response');
-            }
-            if (bookingKeys.last != bookingKeys.first) {
-              return http.Response('', 409);
-            }
             return reply({
-              'booking_id': 'booking-1',
-              'status': 'pending_payment',
-              'hold_expires_at': DateTime.now()
-                  .toUtc()
-                  .add(const Duration(minutes: 5))
-                  .toIso8601String(),
-              'currency': 'EUR',
-              'pricing': {...studioPricing, 'final_total_price': 642},
-            });
+              ...booking,
+              'booking_id': confirmed
+                  ? 'booking-1'
+                  : 'booking-${bookingKeys.length}',
+              'status': confirmed ? 'confirmed' : 'pending_payment',
+            }, status: confirmed ? 200 : 201);
+          case '/api/v1/bookings/booking-1/demo-payment':
+            payments++;
+            expect(request.method, 'POST');
+            expect(request.headers['authorization'], 'Bearer demo-token');
+            expect(jsonDecode(request.body), {'outcome': outcome});
+            return response.future;
           default:
             fail('Unexpected request: ${request.url}');
         }
@@ -180,24 +266,134 @@ void main() {
       await tester.ensureVisible(reserve);
       await tester.tap(reserve);
       await tester.pumpAndSettle();
-      expect(find.text('Не удалось зарезервировать номер'), findsOneWidget);
 
-      for (var i = 0; i < 2; i++) {
-        await tester.binding.handlePopRoute();
+      expect(find.text('К оплате сейчас'), findsOneWidget);
+      expect(find.text('610 EUR'), findsOneWidget);
+      final chosen = find.text(label);
+      await tester.ensureVisible(chosen);
+      await tester.tap(chosen);
+      await tester.tap(chosen);
+      await tester.pump();
+
+      final success = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Оплатить'),
+      );
+      final failure = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Отменить резерв'),
+      );
+      expect(success.onPressed, isNull);
+      expect(failure.onPressed, isNull);
+      expect(payments, 1);
+
+      confirmed = outcome == 'success';
+      response.complete(reply({...booking, 'status': status}));
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('booking-1'), findsOneWidget);
+      expect(find.text('Оплатить'), findsNothing);
+      expect(find.text('Отменить резерв'), findsNothing);
+      expect(find.textContaining('До конца резерва'), findsNothing);
+
+      if (outcome == 'failure') {
+        final renew = find.text('Зарезервировать снова');
+        await tester.ensureVisible(renew);
+        await tester.tap(renew);
         await tester.pumpAndSettle();
+        expect(bookingKeys, hasLength(2));
+        expect(bookingKeys.first, isNot(bookingKeys.last));
+        expect(find.text('booking-2'), findsOneWidget);
+        expect(find.text('Номер зарезервирован'), findsOneWidget);
       }
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      if (confirmed) {
+        for (var i = 0; i < 2; i++) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        final open = find.text('Открыть подтверждённую бронь');
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        expect(find.text('Бронь подтверждена'), findsOneWidget);
+        expect(find.text('booking-1'), findsOneWidget);
+        expect(bookingKeys, hasLength(2));
+        expect(bookingKeys.first, bookingKeys.last);
+      }
+    });
+  }
+
+  testWidgets(
+    'a room conflict refreshes the property and lets the user pick another room',
+    (tester) async {
+      var detailsRequests = 0;
+      final selectedRooms = <String>[];
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/properties/search':
+            return reply(studioSearch);
+          case '/api/v1/properties/$studioId':
+            if (++detailsRequests == 1) return reply(studioDetails);
+            return reply({
+              ...studioDetails,
+              'rooms': [
+                {
+                  'room_id': 'room-2',
+                  'name': 'Люкс',
+                  'capacity': 2,
+                  'pricing': studioPricing,
+                },
+              ],
+            });
+          case '/api/v1/bookings':
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            selectedRooms.add(body['room_id'] as String);
+            if (selectedRooms.length == 1) {
+              return reply({
+                'error': 'room is not available for this stay',
+              }, status: 409);
+            }
+            return reply({
+              'booking_id': 'booking-2',
+              'status': 'pending_payment',
+              'hold_expires_at': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 5))
+                  .toIso8601String(),
+              'currency': 'USD',
+              'pricing': studioPricing,
+            }, status: 201);
+          default:
+            fail('Unexpected request: ${request.url}');
+        }
+      });
+
+      await openApp(tester, client, demoBookingToken: 'demo-token');
+      await findHousing(tester);
       await tester.tap(find.text('Saigon Work Studio'));
       await tester.pumpAndSettle();
-      expect(reserve, findsNothing);
-      final resume = find.text('Продолжить бронирование');
-      await tester.ensureVisible(resume);
-      await tester.tap(resume);
+      final reserve = find.widgetWithText(FilledButton, 'Зарезервировать');
+      await tester.ensureVisible(reserve);
+      await tester.tap(reserve);
       await tester.pumpAndSettle();
 
-      expect(bookingKeys, hasLength(2));
-      expect(bookingKeys.last, bookingKeys.first);
+      expect(find.text('Номер больше недоступен на эти даты'), findsOneWidget);
+      await tester.tap(find.text('Выбрать другой номер'));
+      await tester.pumpAndSettle();
+
+      expect(detailsRequests, 2);
+      expect(find.text('Студия'), findsNothing);
+      expect(find.text('Люкс'), findsOneWidget);
+      await tester.ensureVisible(reserve);
+      await tester.tap(reserve);
+      await tester.pumpAndSettle();
+
+      expect(selectedRooms, ['room-1', 'room-2']);
+      expect(find.text('Номер брони'), findsOneWidget);
+      expect(find.text('booking-2'), findsOneWidget);
       expect(find.text('Номер зарезервирован'), findsOneWidget);
-      expect(find.text('642 EUR'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
     },

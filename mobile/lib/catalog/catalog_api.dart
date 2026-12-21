@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'catalog_models.dart';
@@ -16,8 +17,107 @@ class CatalogApi {
   final Uri _baseUrl;
   final http.Client _client;
   final String _demoBookingToken;
-  final _reservationAttempts =
-      <_PropertyStay, Map<String, _ReservationAttempt>>{};
+  final _activeReservations = ValueNotifier<List<ReservationAttempt>>([]);
+
+  ValueListenable<List<ReservationAttempt>> get activeReservations =>
+      _activeReservations;
+
+  ReservationAttempt reservationFor(
+    String propertyTitle,
+    RoomOffer room,
+    SearchQuery query,
+  ) {
+    for (final attempt in _activeReservations.value) {
+      final stay = attempt.query;
+      if (attempt.room.id == room.id &&
+          stay.checkIn == query.checkIn &&
+          stay.checkOut == query.checkOut &&
+          stay.guests == query.guests) {
+        return attempt;
+      }
+    }
+    return ReservationAttempt._(propertyTitle, room, query);
+  }
+
+  Future<BookingHold> reserveAttempt(
+    ReservationAttempt attempt, {
+    required bool renew,
+  }) async {
+    if (_demoBookingToken.isEmpty) {
+      throw const CatalogException('Демобронирование не настроено');
+    }
+    final inFlight = attempt._request;
+    if (!renew && inFlight != null) return inFlight;
+
+    final alreadyActive = _activeReservations.value.contains(attempt);
+    if (renew) attempt._key = newBookingKey();
+    final key = attempt._key;
+    if (!alreadyActive) {
+      _activeReservations.value = [..._activeReservations.value, attempt];
+    }
+
+    final request = _requestReservation(
+      attempt,
+      key,
+      forgetIfRejected: !alreadyActive || renew,
+    );
+    attempt._request = request;
+    return request;
+  }
+
+  Future<BookingHold> _requestReservation(
+    ReservationAttempt attempt,
+    String key, {
+    required bool forgetIfRejected,
+  }) async {
+    try {
+      final hold = await reserveRoom(attempt.room.id, attempt.query, key);
+      _applyReservationStatus(attempt, key, hold.status);
+      return hold;
+    } on RoomUnavailableException {
+      _finishReservation(attempt, key);
+      rethrow;
+    } on _BookingRejectedException {
+      if (forgetIfRejected) _finishReservation(attempt, key);
+      rethrow;
+    } finally {
+      if (attempt._key == key) attempt._request = null;
+    }
+  }
+
+  Future<BookingHold> payForAttempt(
+    ReservationAttempt attempt,
+    String bookingId,
+    DemoPaymentOutcome outcome,
+  ) async {
+    final key = attempt._key;
+    final result = await submitDemoPayment(bookingId, outcome);
+    _applyReservationStatus(attempt, key, result.status);
+    return result;
+  }
+
+  void _applyReservationStatus(
+    ReservationAttempt attempt,
+    String key,
+    BookingStatus status,
+  ) {
+    if (attempt._key != key) return;
+    if (status == BookingStatus.confirmed && !attempt.isConfirmed) {
+      attempt._isConfirmed = true;
+      _activeReservations.value = [..._activeReservations.value];
+    } else if (status == BookingStatus.expired ||
+        status == BookingStatus.paymentFailed) {
+      _finishReservation(attempt, key);
+    }
+  }
+
+  void _finishReservation(ReservationAttempt attempt, String key) {
+    if (attempt._key != key) return;
+    _activeReservations.value = [
+      for (final active in _activeReservations.value)
+        if (!identical(active, attempt)) active,
+    ];
+  }
 
   Future<SearchResult> search(SearchQuery query) async {
     final json = await _read(
@@ -62,17 +162,10 @@ class CatalogApi {
     SearchQuery query,
     String idempotencyKey,
   ) async {
-    if (_demoBookingToken.isEmpty) {
-      throw const _ReservationRejected('Демобронирование не настроено');
-    }
     final response = await _send(
       _client.post(
         _baseUrl.resolve('/api/v1/bookings'),
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Authorization': 'Bearer $_demoBookingToken',
-          'Idempotency-Key': idempotencyKey,
-        },
+        headers: {..._bookingHeaders, 'Idempotency-Key': idempotencyKey},
         body: jsonEncode({'room_id': roomId, ...query.stayPayload}),
       ),
     );
@@ -80,68 +173,68 @@ class CatalogApi {
     switch (response.statusCode) {
       case 200:
       case 201:
-        final json = jsonDecode(utf8.decode(response.bodyBytes));
-        return BookingHold.fromJson(json as Map<String, dynamic>);
+        return _decodeBooking(response);
       case 400:
-        throw const _ReservationRejected('Проверьте даты и число гостей');
+        throw const _BookingRejectedException('Проверьте даты и число гостей');
       case 401:
-        throw const _ReservationRejected(
+        throw const _BookingRejectedException(
           'Сервер отклонил токен демобронирования',
         );
       case 404:
       case 409:
-        throw const _ReservationRejected('Номер больше недоступен на эти даты');
+        throw const RoomUnavailableException();
       default:
         throw const CatalogException('Сервис бронирования временно недоступен');
     }
   }
 
-  List<RoomOffer> resumableRooms(String propertyId, SearchQuery query) {
-    final attempts = _reservationAttempts[_propertyStay(propertyId, query)];
-    if (attempts == null) return [];
-
-    final now = DateTime.now();
-    return [
-      for (final attempt in attempts.values)
-        if (attempt.canResume(now)) attempt.room,
-    ];
-  }
-
-  Future<BookingHold> reserveOffer(
-    String propertyId,
-    RoomOffer room,
-    SearchQuery query, {
-    required bool renew,
-  }) {
-    final attempts = _reservationAttempts.putIfAbsent(
-      _propertyStay(propertyId, query),
-      () => {},
-    );
-    if (renew) attempts.remove(room.id);
-    final attempt = attempts.putIfAbsent(
-      room.id,
-      () => _ReservationAttempt(room),
-    );
-    return attempt.request ??= _reserveAttempt(attempts, attempt, query);
-  }
-
-  Future<BookingHold> _reserveAttempt(
-    Map<String, _ReservationAttempt> attempts,
-    _ReservationAttempt attempt,
-    SearchQuery query,
+  Future<BookingHold> submitDemoPayment(
+    String bookingId,
+    DemoPaymentOutcome outcome,
   ) async {
-    try {
-      final hold = await reserveRoom(attempt.room.id, query, attempt.key);
-      attempt.hold = hold;
-      return hold;
-    } on _ReservationRejected {
-      if (identical(attempts[attempt.room.id], attempt)) {
-        attempts.remove(attempt.room.id);
-      }
-      rethrow;
-    } finally {
-      attempt.request = null;
+    final bookingPath = '/api/v1/bookings/${Uri.encodeComponent(bookingId)}';
+    final response = await _send(
+      _client.post(
+        _baseUrl.resolve('$bookingPath/demo-payment'),
+        headers: _bookingHeaders,
+        body: jsonEncode({'outcome': outcome.name}),
+      ),
+    );
+
+    switch (response.statusCode) {
+      case 200:
+        return _decodeBooking(response);
+      case 401:
+        throw const CatalogException('Сервер отклонил токен демобронирования');
+      case 404:
+        throw const CatalogException('Бронь не найдена');
+      case 409:
+        final current = await _send(
+          _client.get(_baseUrl.resolve(bookingPath), headers: _bookingHeaders),
+        );
+        if (current.statusCode == 200) {
+          final booking = _decodeBooking(current);
+          if (booking.status != BookingStatus.pendingPayment) return booking;
+        }
+        throw const CatalogException('Бронь больше не принимает оплату');
+      default:
+        throw const CatalogException('Не удалось отправить результат оплаты');
     }
+  }
+
+  Map<String, String> get _bookingHeaders {
+    if (_demoBookingToken.isEmpty) {
+      throw const CatalogException('Демобронирование не настроено');
+    }
+    return {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Authorization': 'Bearer $_demoBookingToken',
+    };
+  }
+
+  BookingHold _decodeBooking(http.Response response) {
+    final json = jsonDecode(utf8.decode(response.bodyBytes));
+    return BookingHold.fromJson(json as Map<String, dynamic>);
   }
 
   Future<http.Response> _send(Future<http.Response> request) async {
@@ -155,35 +248,32 @@ class CatalogApi {
   }
 }
 
+class ReservationAttempt {
+  ReservationAttempt._(this.propertyTitle, this.room, this.query);
+
+  final String propertyTitle;
+  final RoomOffer room;
+  final SearchQuery query;
+  String _key = newBookingKey();
+  Future<BookingHold>? _request;
+  bool _isConfirmed = false;
+
+  bool get isConfirmed => _isConfirmed;
+}
+
 class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
 }
 
-class _ReservationRejected extends CatalogException {
-  const _ReservationRejected(super.message);
+class _BookingRejectedException extends CatalogException {
+  const _BookingRejectedException(super.message);
 }
 
-typedef _PropertyStay = (String, DateTime, DateTime, int);
-
-_PropertyStay _propertyStay(String propertyId, SearchQuery query) =>
-    (propertyId, query.checkIn, query.checkOut, query.guests);
-
-class _ReservationAttempt {
-  _ReservationAttempt(this.room);
-
-  final RoomOffer room;
-  final String key = newBookingKey();
-  Future<BookingHold>? request;
-  BookingHold? hold;
-
-  bool canResume(DateTime now) {
-    final result = hold;
-    return result == null ||
-        (result.status == BookingStatus.pendingPayment &&
-            result.expiresAt.isAfter(now));
-  }
+class RoomUnavailableException extends CatalogException {
+  const RoomUnavailableException()
+    : super('Номер больше недоступен на эти даты');
 }
 
 String newBookingKey() {

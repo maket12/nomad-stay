@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -84,4 +85,113 @@ void main() {
     expect(result.property.metrics.hasVerifiedWorkspace, isNull);
     expect(result.rooms.single.pricing.refundableDeposit, 50);
   });
+
+  test('a payment conflict reloads the current booking status', () async {
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      expect(request.headers['authorization'], 'Bearer demo-token');
+      requests.add('${request.method} ${request.url.path}');
+      if (request.method == 'POST') return http.Response('', 409);
+      return http.Response(
+        jsonEncode({
+          'booking_id': 'booking-1',
+          'status': 'expired',
+          'hold_expires_at': '2027-01-15T12:00:00Z',
+          'pricing': studioPricing,
+          'currency': 'USD',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final api = CatalogApi(
+      baseUrl: Uri.parse('http://localhost'),
+      client: client,
+      demoBookingToken: 'demo-token',
+    );
+
+    final booking = await api.submitDemoPayment(
+      'booking-1',
+      DemoPaymentOutcome.success,
+    );
+
+    expect(booking.id, 'booking-1');
+    expect(booking.status, BookingStatus.expired);
+    expect(requests, [
+      'POST /api/v1/bookings/booking-1/demo-payment',
+      'GET /api/v1/bookings/booking-1',
+    ]);
+  });
+
+  test('a rejected reservation is not offered for recovery', () async {
+    final client = MockClient((_) async => http.Response('', 401));
+    addTearDown(client.close);
+    final api = CatalogApi(
+      baseUrl: Uri.parse('http://localhost'),
+      client: client,
+      demoBookingToken: 'invalid-token',
+    );
+    final details = PropertyDetails.fromJson(studioDetails);
+    final attempt = api.reservationFor(
+      details.property.title,
+      details.rooms.single,
+      query,
+    );
+
+    await expectLater(
+      api.reserveAttempt(attempt, renew: false),
+      throwsA(isA<CatalogException>()),
+    );
+    expect(api.activeReservations.value, isEmpty);
+  });
+
+  test(
+    'an expired response from the old key does not discard the renewed attempt',
+    () async {
+      final started = Completer<void>();
+      final previous = Completer<http.Response>();
+      final response = {
+        'booking_id': 'booking-1',
+        'status': 'expired',
+        'hold_expires_at': '2027-01-15T12:00:00Z',
+        'pricing': studioPricing,
+        'currency': 'USD',
+      };
+      final keys = <String>[];
+      final client = MockClient((request) async {
+        keys.add(request.headers['idempotency-key']!);
+        if (keys.length == 1) {
+          started.complete();
+          return previous.future;
+        }
+        return http.Response(
+          jsonEncode({...response, 'status': 'pending_payment'}),
+          201,
+        );
+      });
+      addTearDown(client.close);
+      final api = CatalogApi(
+        baseUrl: Uri.parse('http://localhost'),
+        client: client,
+        demoBookingToken: 'demo-token',
+      );
+      final details = PropertyDetails.fromJson(studioDetails);
+      final attempt = api.reservationFor(
+        details.property.title,
+        details.rooms.single,
+        query,
+      );
+      final oldRequest = api.reserveAttempt(attempt, renew: false);
+      await started.future;
+      final reopenedRequest = api.reserveAttempt(attempt, renew: false);
+
+      await api.reserveAttempt(attempt, renew: true);
+      previous.complete(http.Response(jsonEncode(response), 200));
+      expect((await oldRequest).status, BookingStatus.expired);
+      expect((await reopenedRequest).status, BookingStatus.expired);
+      expect(keys, hasLength(2));
+      expect(keys.first, isNot(keys.last));
+      expect(api.activeReservations.value, [attempt]);
+    },
+  );
 }
