@@ -18,9 +18,51 @@ class CatalogApi {
   final http.Client _client;
   final String _demoBookingToken;
   final _activeReservations = ValueNotifier<List<ReservationAttempt>>([]);
+  final _session = ValueNotifier<AuthSession?>(null);
 
   ValueListenable<List<ReservationAttempt>> get activeReservations =>
       _activeReservations;
+
+  ValueListenable<AuthSession?> get session => _session;
+
+  bool get isSignedIn => _session.value != null && !_session.value!.isExpired;
+
+  String get _activeToken => _session.value?.accessToken ?? _demoBookingToken;
+
+  Future<AuthSession> login({
+    required String email,
+    required String password,
+  }) async {
+    final trimmedEmail = email.trim();
+    final response = await _send(
+      _client.post(
+        _baseUrl.resolve('/api/v1/auth/login'),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+        body: jsonEncode({'email': trimmedEmail, 'password': password}),
+      ),
+    );
+
+    switch (response.statusCode) {
+      case 200:
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          final auth = AuthSession.fromJson(decoded, trimmedEmail);
+          _session.value = auth;
+          return auth;
+        }
+        throw const FormatException('Expected an object from the auth API');
+      case 400:
+        throw const CatalogException('Укажите корректный email и пароль');
+      case 401:
+        throw const CatalogException('Неверный email или пароль');
+      default:
+        throw const CatalogException('Сервис входа временно недоступен');
+    }
+  }
+
+  void logout() {
+    _session.value = null;
+  }
 
   ReservationAttempt reservationFor(
     String propertyTitle,
@@ -43,8 +85,12 @@ class CatalogApi {
     ReservationAttempt attempt, {
     required bool renew,
   }) async {
-    if (_demoBookingToken.isEmpty) {
-      throw const CatalogException('Демобронирование не настроено');
+    if (_session.value != null && _session.value!.isExpired) {
+      _session.value = null;
+      throw const SessionExpiredException();
+    }
+    if (_activeToken.isEmpty) {
+      throw const CatalogException('Войдите в аккаунт для бронирования');
     }
     final inFlight = attempt._request;
     if (!renew && inFlight != null) return inFlight;
@@ -177,6 +223,10 @@ class CatalogApi {
       case 400:
         throw const _BookingRejectedException('Проверьте даты и число гостей');
       case 401:
+        if (_session.value != null) {
+          _session.value = null;
+          throw const SessionExpiredException();
+        }
         throw const _BookingRejectedException(
           'Сервер отклонил токен демобронирования',
         );
@@ -205,6 +255,10 @@ class CatalogApi {
       case 200:
         return _decodeBooking(response);
       case 401:
+        if (_session.value != null) {
+          _session.value = null;
+          throw const SessionExpiredException();
+        }
         throw const CatalogException('Сервер отклонил токен демобронирования');
       case 404:
         throw const CatalogException('Бронь не найдена');
@@ -223,12 +277,17 @@ class CatalogApi {
   }
 
   Map<String, String> get _bookingHeaders {
-    if (_demoBookingToken.isEmpty) {
-      throw const CatalogException('Демобронирование не настроено');
+    if (_session.value != null && _session.value!.isExpired) {
+      _session.value = null;
+      throw const SessionExpiredException();
+    }
+    final token = _activeToken;
+    if (token.isEmpty) {
+      throw const CatalogException('Войдите в аккаунт для бронирования');
     }
     return {
       'Content-Type': 'application/json; charset=utf-8',
-      'Authorization': 'Bearer $_demoBookingToken',
+      'Authorization': 'Bearer $token',
     };
   }
 
@@ -265,6 +324,11 @@ class CatalogException implements Exception {
   const CatalogException(this.message);
 
   final String message;
+}
+
+class SessionExpiredException extends CatalogException {
+  const SessionExpiredException()
+    : super('Сессия истекла. Войдите снова');
 }
 
 class _BookingRejectedException extends CatalogException {

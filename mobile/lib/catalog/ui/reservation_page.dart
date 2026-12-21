@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
+import 'login_page.dart';
 
 class ReservationPage extends StatefulWidget {
   const ReservationPage({super.key, required this.api, required this.attempt});
@@ -112,14 +113,35 @@ class _ReservationPageState extends State<ReservationPage> {
         if (snapshot.hasError) {
           final error = snapshot.error;
           final roomUnavailable = error is RoomUnavailableException;
+          final sessionExpired = error is SessionExpiredException;
           return CatalogNotice(
             icon: Icons.error_outline,
-            title: 'Не удалось зарезервировать номер',
+            title: sessionExpired
+                ? 'Требуется повторный вход'
+                : 'Не удалось зарезервировать номер',
             message: error is CatalogException
                 ? error.message
                 : 'Не удалось прочитать ответ сервера. Попробуйте ещё раз',
-            action: roomUnavailable ? 'Выбрать другой номер' : 'Повторить',
-            onAction: roomUnavailable
+            action: sessionExpired
+                ? 'Войти снова'
+                : roomUnavailable
+                ? 'Выбрать другой номер'
+                : 'Повторить',
+            onAction: sessionExpired
+                ? () async {
+                    final loggedIn = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => LoginPage(
+                          api: widget.api,
+                          initialMessage: error.message,
+                        ),
+                      ),
+                    );
+                    if (loggedIn == true && mounted) {
+                      _retry(shownRequest, renew: false);
+                    }
+                  }
+                : roomUnavailable
                 ? () => Navigator.of(context).pop(true)
                 : () => _retry(shownRequest, renew: false),
           );

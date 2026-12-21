@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../catalog_api.dart';
 import '../catalog_models.dart';
 import 'catalog_widgets.dart';
+import 'login_page.dart';
 import 'reservation_page.dart';
 import 'results_page.dart';
 
@@ -106,7 +107,46 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('NomadStay')),
+      appBar: AppBar(
+        title: const Text('NomadStay'),
+        actions: [
+          ValueListenableBuilder<AuthSession?>(
+            valueListenable: widget.api.session,
+            builder: (context, session, _) {
+              if (session == null) {
+                return TextButton.icon(
+                  onPressed: () => Navigator.of(context).push<bool>(
+                    MaterialPageRoute<bool>(
+                      builder: (_) => LoginPage(api: widget.api),
+                    ),
+                  ),
+                  icon: const Icon(Icons.login_rounded),
+                  label: const Text('Войти'),
+                );
+              }
+              return PopupMenuButton<String>(
+                tooltip: session.email,
+                icon: const Icon(Icons.account_circle_outlined),
+                onSelected: (value) {
+                  if (value == 'logout') {
+                    widget.api.logout();
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    child: Text(session.email),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'logout',
+                    child: Text('Выйти'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
       body: Form(
         key: _form,
         child: CatalogBody(
