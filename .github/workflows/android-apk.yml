@@ -18,6 +18,9 @@ on:
         required: false
         default: 'http://10.0.2.2:8080'
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -27,20 +30,21 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6.0.3
         with:
-          ref: ${{ github.ref_name }}
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.0'
           cache: true
 
       - name: Install dependencies
@@ -53,9 +57,9 @@ jobs:
         run: flutter test
 
       - name: Build debug APK
-        run: |
-          API_URL="${{ inputs.api_base_url || 'http://10.0.2.2:8080' }}"
-          flutter build apk --debug --dart-define="API_BASE_URL=${API_URL}"
+        env:
+          API_URL: ${{ inputs.api_base_url || 'http://10.0.2.2:8080' }}
+        run: flutter build apk --debug --dart-define="API_BASE_URL=$API_URL"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
