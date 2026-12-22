@@ -34,6 +34,8 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  bool _isCurrent() => mounted && ModalRoute.of(context)?.isCurrent == true;
+
   Future<void> _submit() async {
     if (_submitting || !_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
@@ -42,8 +44,12 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await widget.api.login(email: _email.text, password: _password.text);
-      if (!mounted) return;
+      await widget.api.login(
+        email: _email.text,
+        password: _password.text,
+        canComplete: _isCurrent,
+      );
+      if (!mounted || !_isCurrent()) return;
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;

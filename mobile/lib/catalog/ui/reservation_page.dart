@@ -22,7 +22,7 @@ class _ReservationPageState extends State<ReservationPage> {
   Timer? _timer;
   BookingHold? _paymentResult;
   DemoPaymentOutcome? _submittedOutcome;
-  String? _paymentError;
+  CatalogException? _paymentError;
   bool _isSubmittingPayment = false;
 
   @override
@@ -83,11 +83,25 @@ class _ReservationPageState extends State<ReservationPage> {
       if (!mounted) return;
       setState(() {
         _paymentError = error is CatalogException
-            ? error.message
-            : 'Не удалось прочитать результат оплаты';
+            ? error
+            : const CatalogException('Не удалось прочитать результат оплаты');
         _isSubmittingPayment = false;
       });
     }
+  }
+
+  Future<bool> _signInAgain(String message) async {
+    final loggedIn = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => LoginPage(api: widget.api, initialMessage: message),
+      ),
+    );
+    if (!mounted || loggedIn != true) return false;
+    if (!widget.api.canAccessReservation(widget.attempt)) {
+      Navigator.of(context).pop(true);
+      return false;
+    }
+    return true;
   }
 
   @override
@@ -129,15 +143,7 @@ class _ReservationPageState extends State<ReservationPage> {
                 : 'Повторить',
             onAction: sessionExpired
                 ? () async {
-                    final loggedIn = await Navigator.of(context).push<bool>(
-                      MaterialPageRoute<bool>(
-                        builder: (_) => LoginPage(
-                          api: widget.api,
-                          initialMessage: error.message,
-                        ),
-                      ),
-                    );
-                    if (loggedIn == true && mounted) {
+                    if (await _signInAgain(error.message) && mounted) {
                       _retry(shownRequest, renew: false);
                     }
                   }
@@ -192,10 +198,20 @@ class _ReservationPageState extends State<ReservationPage> {
               ),
               const SizedBox(height: 12),
               if (paymentError != null) ...[
-                Text(paymentError),
+                Text(paymentError.message),
                 OutlinedButton(
-                  onPressed: () => _submitPayment(hold, _submittedOutcome!),
-                  child: const Text('Повторить отправку'),
+                  onPressed: () async {
+                    if (paymentError is SessionExpiredException &&
+                        !await _signInAgain(paymentError.message)) {
+                      return;
+                    }
+                    if (mounted) await _submitPayment(hold, _submittedOutcome!);
+                  },
+                  child: Text(
+                    paymentError is SessionExpiredException
+                        ? 'Войти снова'
+                        : 'Повторить отправку',
+                  ),
                 ),
               ] else ...[
                 FilledButton(

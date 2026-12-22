@@ -19,6 +19,8 @@ class CatalogApi {
   final String _demoBookingToken;
   final _activeReservations = ValueNotifier<List<ReservationAttempt>>([]);
   final _session = ValueNotifier<AuthSession?>(null);
+  int _sessionVersion = 0;
+  List<ReservationAttempt> _expiredReservations = [];
 
   ValueListenable<List<ReservationAttempt>> get activeReservations =>
       _activeReservations;
@@ -29,12 +31,41 @@ class CatalogApi {
 
   String get _activeToken => _session.value?.accessToken ?? _demoBookingToken;
 
+  String get _bookingOwner => _session.value?.email.toLowerCase() ?? '';
+
+  bool canAccessReservation(ReservationAttempt attempt) =>
+      attempt._owner == null || attempt._owner == _bookingOwner;
+
+  void _setSession(AuthSession? session, {bool expired = false}) {
+    final owner = session?.email.toLowerCase();
+    final restored = owner == null
+        ? <ReservationAttempt>[]
+        : [
+            for (final attempt in [
+              ..._activeReservations.value,
+              ..._expiredReservations,
+            ])
+              if (attempt._owner == owner) attempt,
+          ];
+    _expiredReservations = expired ? _activeReservations.value : [];
+    _sessionVersion++;
+    _activeReservations.value = restored;
+    _session.value = session;
+  }
+
+  void _expireSession() => _setSession(null, expired: true);
+
+  void _checkSession(int version) {
+    if (version != _sessionVersion) throw const SessionExpiredException();
+  }
+
   Future<AuthSession> login({
     required String email,
     required String password,
+    bool Function()? canComplete,
   }) async {
     final trimmedEmail = email.trim();
-    final response = await _send(
+    final response = await _sendForSession(
       _client.post(
         _baseUrl.resolve('/api/v1/auth/login'),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
@@ -47,7 +78,7 @@ class CatalogApi {
         final decoded = jsonDecode(utf8.decode(response.bodyBytes));
         if (decoded is Map<String, dynamic>) {
           final auth = AuthSession.fromJson(decoded, trimmedEmail);
-          _session.value = auth;
+          if (canComplete?.call() ?? true) _setSession(auth);
           return auth;
         }
         throw const FormatException('Expected an object from the auth API');
@@ -60,9 +91,7 @@ class CatalogApi {
     }
   }
 
-  void logout() {
-    _session.value = null;
-  }
+  void logout() => _setSession(null);
 
   ReservationAttempt reservationFor(
     String propertyTitle,
@@ -85,15 +114,17 @@ class CatalogApi {
     ReservationAttempt attempt, {
     required bool renew,
   }) async {
-    if (_session.value != null && _session.value!.isExpired) {
-      _session.value = null;
-      throw const SessionExpiredException();
-    }
+    _checkSessionExpiry();
     if (_activeToken.isEmpty) {
-      throw const CatalogException('Войдите в аккаунт для бронирования');
+      throw const SessionExpiredException('Войдите в аккаунт для бронирования');
     }
+    _requireReservationOwner(attempt);
+    attempt._owner ??= _bookingOwner;
+    final version = _sessionVersion;
     final inFlight = attempt._request;
-    if (!renew && inFlight != null) return inFlight;
+    if (!renew && attempt._requestVersion == version && inFlight != null) {
+      return inFlight;
+    }
 
     final alreadyActive = _activeReservations.value.contains(attempt);
     if (renew) attempt._key = newBookingKey();
@@ -105,8 +136,10 @@ class CatalogApi {
     final request = _requestReservation(
       attempt,
       key,
+      version: version,
       forgetIfRejected: !alreadyActive || renew,
     );
+    attempt._requestVersion = version;
     attempt._request = request;
     return request;
   }
@@ -114,10 +147,12 @@ class CatalogApi {
   Future<BookingHold> _requestReservation(
     ReservationAttempt attempt,
     String key, {
+    required int version,
     required bool forgetIfRejected,
   }) async {
     try {
       final hold = await reserveRoom(attempt.room.id, attempt.query, key);
+      _checkSession(version);
       _applyReservationStatus(attempt, key, hold.status);
       return hold;
     } on RoomUnavailableException {
@@ -127,7 +162,9 @@ class CatalogApi {
       if (forgetIfRejected) _finishReservation(attempt, key);
       rethrow;
     } finally {
-      if (attempt._key == key) attempt._request = null;
+      if (attempt._key == key && attempt._requestVersion == version) {
+        attempt._request = null;
+      }
     }
   }
 
@@ -136,10 +173,22 @@ class CatalogApi {
     String bookingId,
     DemoPaymentOutcome outcome,
   ) async {
+    _checkSessionExpiry();
+    _requireReservationOwner(attempt);
+    final version = _sessionVersion;
     final key = attempt._key;
     final result = await submitDemoPayment(bookingId, outcome);
+    _checkSession(version);
     _applyReservationStatus(attempt, key, result.status);
     return result;
+  }
+
+  void _requireReservationOwner(ReservationAttempt attempt) {
+    if (!canAccessReservation(attempt)) {
+      throw const SessionExpiredException(
+        'Войдите в аккаунт, который начал бронирование',
+      );
+    }
   }
 
   void _applyReservationStatus(
@@ -208,7 +257,7 @@ class CatalogApi {
     SearchQuery query,
     String idempotencyKey,
   ) async {
-    final response = await _send(
+    final response = await _sendForSession(
       _client.post(
         _baseUrl.resolve('/api/v1/bookings'),
         headers: {..._bookingHeaders, 'Idempotency-Key': idempotencyKey},
@@ -224,7 +273,7 @@ class CatalogApi {
         throw const _BookingRejectedException('Проверьте даты и число гостей');
       case 401:
         if (_session.value != null) {
-          _session.value = null;
+          _expireSession();
           throw const SessionExpiredException();
         }
         throw const _BookingRejectedException(
@@ -243,7 +292,7 @@ class CatalogApi {
     DemoPaymentOutcome outcome,
   ) async {
     final bookingPath = '/api/v1/bookings/${Uri.encodeComponent(bookingId)}';
-    final response = await _send(
+    final response = await _sendForSession(
       _client.post(
         _baseUrl.resolve('$bookingPath/demo-payment'),
         headers: _bookingHeaders,
@@ -256,16 +305,20 @@ class CatalogApi {
         return _decodeBooking(response);
       case 401:
         if (_session.value != null) {
-          _session.value = null;
+          _expireSession();
           throw const SessionExpiredException();
         }
         throw const CatalogException('Сервер отклонил токен демобронирования');
       case 404:
         throw const CatalogException('Бронь не найдена');
       case 409:
-        final current = await _send(
+        final current = await _sendForSession(
           _client.get(_baseUrl.resolve(bookingPath), headers: _bookingHeaders),
         );
+        if (current.statusCode == 401 && _session.value != null) {
+          _expireSession();
+          throw const SessionExpiredException();
+        }
         if (current.statusCode == 200) {
           final booking = _decodeBooking(current);
           if (booking.status != BookingStatus.pendingPayment) return booking;
@@ -277,7 +330,13 @@ class CatalogApi {
   }
 
   Future<List<BookingSummary>> myBookings() async {
-    final response = await _send(
+    _checkSessionExpiry();
+    if (_session.value == null) {
+      throw const SessionExpiredException(
+        'Войдите, чтобы посмотреть свои брони',
+      );
+    }
+    final response = await _sendForSession(
       _client.get(
         _baseUrl.resolve('/api/v1/me/bookings'),
         headers: _bookingHeaders,
@@ -297,7 +356,7 @@ class CatalogApi {
         throw const FormatException('Expected a booking list from the API');
       case 401:
         if (_session.value != null) {
-          _session.value = null;
+          _expireSession();
           throw const SessionExpiredException();
         }
         throw const CatalogException('Требуется вход в аккаунт');
@@ -307,10 +366,7 @@ class CatalogApi {
   }
 
   Map<String, String> get _bookingHeaders {
-    if (_session.value != null && _session.value!.isExpired) {
-      _session.value = null;
-      throw const SessionExpiredException();
-    }
+    _checkSessionExpiry();
     final token = _activeToken;
     if (token.isEmpty) {
       throw const CatalogException('Войдите в аккаунт для бронирования');
@@ -319,6 +375,20 @@ class CatalogApi {
       'Content-Type': 'application/json; charset=utf-8',
       'Authorization': 'Bearer $token',
     };
+  }
+
+  void _checkSessionExpiry() {
+    if (_session.value?.isExpired ?? false) {
+      _expireSession();
+      throw const SessionExpiredException();
+    }
+  }
+
+  Future<http.Response> _sendForSession(Future<http.Response> request) async {
+    final version = _sessionVersion;
+    final response = await _send(request);
+    _checkSession(version);
+    return response;
   }
 
   BookingHold _decodeBooking(http.Response response) {
@@ -345,6 +415,8 @@ class ReservationAttempt {
   final SearchQuery query;
   String _key = newBookingKey();
   Future<BookingHold>? _request;
+  int? _requestVersion;
+  String? _owner;
   bool _isConfirmed = false;
 
   bool get isConfirmed => _isConfirmed;
@@ -357,8 +429,9 @@ class CatalogException implements Exception {
 }
 
 class SessionExpiredException extends CatalogException {
-  const SessionExpiredException()
-    : super('Сессия истекла. Войдите снова');
+  const SessionExpiredException([
+    super.message = 'Сессия истекла. Войдите снова',
+  ]);
 }
 
 class _BookingRejectedException extends CatalogException {
