@@ -11,6 +11,34 @@ import 'package:nomad_stay/catalog/catalog_api.dart';
 import 'catalog_fixture.dart';
 
 void main() {
+  testWidgets('search labels fit on a narrow screen without overscroll', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await openApp(tester, MockClient((_) async => reply(studioSearch)));
+
+    expect(find.text('Демоверсия'), findsNothing);
+    final budgetLabel = find.text('Бюджет, USD');
+    final budgetField = find.byType(TextFormField).at(2);
+    expect(
+      tester.getBottomLeft(budgetLabel).dy,
+      lessThanOrEqualTo(tester.getTopLeft(budgetField).dy),
+    );
+
+    final city = find.text('Город');
+    final originalPosition = tester.getTopLeft(city);
+    final gesture = await tester.startGesture(tester.getCenter(city));
+    await gesture.moveBy(const Offset(0, 100));
+    await tester.pump();
+    expect(tester.getTopLeft(city), originalPosition);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a user opens the selected property and sees the room price', (
     tester,
   ) async {

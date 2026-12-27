@@ -122,8 +122,6 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
         actions: [
-          const Center(child: CatalogTag('Демоверсия')),
-          const SizedBox(width: 4),
           ValueListenableBuilder<AuthSession?>(
             valueListenable: widget.api.session,
             builder: (context, session, _) {
@@ -199,7 +197,7 @@ class _SearchPageState extends State<SearchPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Жильё для удалённой работы',
+                    'Жильё для\nудалённой работы',
                     style: theme.textTheme.headlineMedium?.copyWith(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -237,12 +235,9 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             const SizedBox(height: 22),
-            TextFormField(
+            _SearchField(
               controller: _city,
-              decoration: const InputDecoration(
-                labelText: 'Город',
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-              ),
+              label: 'Город',
               textCapitalization: TextCapitalization.words,
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Укажите город'
@@ -266,12 +261,9 @@ class _SearchPageState extends State<SearchPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: TextFormField(
+                  child: _SearchField(
                     controller: _guests,
-                    decoration: const InputDecoration(
-                      labelText: 'Гости',
-                      floatingLabelBehavior: FloatingLabelBehavior.always,
-                    ),
+                    label: 'Гости',
                     keyboardType: TextInputType.number,
                     validator: (value) =>
                         (int.tryParse(value?.trim() ?? '') ?? 0) < 1
@@ -281,12 +273,9 @@ class _SearchPageState extends State<SearchPage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: TextFormField(
+                  child: _SearchField(
                     controller: _budget,
-                    decoration: const InputDecoration(
-                      labelText: 'Бюджет за срок, USD',
-                      floatingLabelBehavior: FloatingLabelBehavior.always,
-                    ),
+                    label: 'Бюджет, USD',
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -310,16 +299,13 @@ class _SearchPageState extends State<SearchPage> {
             ),
             const SizedBox(height: 10),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: TextFormField(
+                  child: _SearchField(
                     controller: _wifi,
-                    decoration: const InputDecoration(
-                      labelText: 'Wi-Fi, Мбит/с',
-                      hintText: 'От',
-                      fillColor: catalogMint,
-                    ),
+                    label: 'Wi-Fi от, Мбит/с',
+                    color: catalogMint,
                     keyboardType: TextInputType.number,
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) return null;
@@ -373,6 +359,67 @@ class _SearchPageState extends State<SearchPage> {
             style: theme.textTheme.bodyMedium?.copyWith(
               color: catalogInk,
               fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.controller,
+    required this.label,
+    required this.validator,
+    this.keyboardType,
+    this.textCapitalization = TextCapitalization.none,
+    this.color,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String? Function(String?) validator;
+  final TextInputType? keyboardType;
+  final TextCapitalization textCapitalization;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return CatalogPanel(
+      color: color,
+      padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: Text(
+              label,
+              style: textTheme.bodySmall?.copyWith(color: catalogMuted),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Semantics(
+            label: label,
+            child: TextFormField(
+              controller: controller,
+              validator: validator,
+              keyboardType: keyboardType,
+              textCapitalization: textCapitalization,
+              style: textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: const InputDecoration(
+                isDense: true,
+                filled: false,
+                contentPadding: EdgeInsets.zero,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+              ),
             ),
           ),
         ],

@@ -35,6 +35,10 @@ class NomadStayApp extends StatelessWidget {
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        overscroll: false,
+        physics: const ClampingScrollPhysics(),
+      ),
       theme: ThemeData(
         colorScheme: scheme,
         scaffoldBackgroundColor: catalogSurface,
