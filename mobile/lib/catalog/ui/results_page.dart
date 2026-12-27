@@ -26,7 +26,7 @@ class _ResultsPageState extends State<ResultsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Варианты жилья')),
+    appBar: AppBar(title: const Text('Результаты')),
     body: FutureBuilder<SearchResult>(
       future: _result,
       builder: (context, snapshot) {
@@ -61,18 +61,57 @@ class _ResultsPageState extends State<ResultsPage> {
           );
         }
 
+        final query = widget.query;
+        final city = cityLabel(query.city);
+        final textTheme = Theme.of(context).textTheme;
         return CatalogBody(
+          footer: OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Изменить поиск'),
+          ),
           children: [
             Text(
-              cityLabel(widget.query.city),
-              style: Theme.of(context).textTheme.headlineSmall,
+              city == 'Хошимин' ? 'Жильё в Хошимине' : 'Жильё · $city',
+              style: textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-            Text('Вариантов ${result.totalFound}  •  Ночей ${result.nights}'),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            Text(
+              '${stayDateLabel(query.checkIn, query.checkOut)} · '
+              '${guestCountLabel(query.guests)} · ${nightCountLabel(result.nights)}',
+              style: textTheme.bodySmall?.copyWith(color: catalogMuted),
+            ),
+            if (query.minWifiMbps != null ||
+                query.hasVerifiedWorkspace ||
+                query.maxTotalPrice != null) ...[
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (query.minWifiMbps case final wifi?)
+                    CatalogTag('Wi-Fi от $wifi Мбит/с'),
+                  if (query.hasVerifiedWorkspace)
+                    const CatalogTag('Рабочее место'),
+                  if (query.maxTotalPrice case final budget?)
+                    CatalogTag('До ${amountLabel(budget, result.currency)}'),
+                ],
+              ),
+            ],
+            const SizedBox(height: 28),
+            Text(
+              _resultCount(result.totalFound),
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
             for (final item in result.items)
               _SearchCard(
                 item: item,
                 currency: result.currency,
+                nights: result.nights,
                 onOpen: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => PropertyPage(
@@ -91,58 +130,129 @@ class _ResultsPageState extends State<ResultsPage> {
   );
 }
 
+String _resultCount(int count) {
+  final ending = count % 10;
+  final suffix = switch (ending) {
+    _ when count % 100 >= 11 && count % 100 <= 14 => 'подходящих вариантов',
+    1 => 'подходящий вариант',
+    2 || 3 || 4 => 'подходящих варианта',
+    _ => 'подходящих вариантов',
+  };
+  return '$count $suffix';
+}
+
 class _SearchCard extends StatelessWidget {
   const _SearchCard({
     required this.item,
     required this.currency,
+    required this.nights,
     required this.onOpen,
   });
 
   final SearchItem item;
   final String currency;
+  final int nights;
   final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final property = item.property;
-    final theme = Theme.of(context);
+    final metrics = property.metrics;
+    final speed = metrics.wifiDownloadMbps;
+    final textTheme = Theme.of(context).textTheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CatalogPanel(
+            color: catalogMint,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: catalogGreen),
+              child: Row(
                 children: [
+                  if (speed != null) ...[
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$speed',
+                            style: textTheme.headlineLarge?.copyWith(
+                              color: catalogGreen,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Text('Мбит/с'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                  ],
                   Expanded(
-                    child: Text(
-                      property.title,
-                      style: theme.textTheme.titleLarge,
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          speed == null
+                              ? wifiLabel(speed)
+                              : metrics.lastVerifiedAt == null
+                              ? 'Скорость Wi-Fi'
+                              : 'Wi-Fi измерен',
+                        ),
+                        Text(workspaceLabel(metrics.hasVerifiedWorkspace)),
+                      ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded),
                 ],
               ),
-              Text(propertyTypeLabel(property.type)),
-              const SizedBox(height: 12),
-              Text(wifiLabel(property.metrics.wifiDownloadMbps)),
-              Text(workspaceLabel(property.metrics.hasVerifiedWorkspace)),
-              const SizedBox(height: 12),
-              Text(
-                amountLabel(item.pricing.finalTotalPrice, currency),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              Text(property.isDemo ? 'За весь срок · Демо' : 'За весь срок'),
-            ],
+            ),
           ),
-        ),
+          InkWell(
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    property.title,
+                    style: textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${propertyTypeLabel(property.type)}'
+                    '${property.isDemo ? ' · демообъект' : ''}',
+                    style: textTheme.bodySmall?.copyWith(color: catalogMuted),
+                  ),
+                  const Divider(height: 24),
+                  Text(
+                    amountLabel(item.pricing.finalTotalPrice, currency),
+                    style: textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'За ${nightCountLabel(nights)}, включая сборы',
+                    style: textTheme.bodySmall?.copyWith(color: catalogMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+            child: FilledButton(
+              onPressed: onOpen,
+              child: const Text('Посмотреть жильё'),
+            ),
+          ),
+        ],
       ),
     );
   }

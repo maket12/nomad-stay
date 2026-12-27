@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'catalog/catalog_api.dart';
+import 'catalog/ui/catalog_widgets.dart';
 import 'catalog/ui/search_page.dart';
 
 class NomadStayApp extends StatelessWidget {
@@ -10,7 +11,24 @@ class NomadStayApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB));
+    final scheme = ColorScheme.fromSeed(seedColor: catalogGreen).copyWith(
+      primary: catalogGreen,
+      onPrimary: Colors.white,
+      primaryContainer: catalogMint,
+      onPrimaryContainer: catalogGreen,
+      surface: catalogSurface,
+      onSurface: catalogInk,
+      onSurfaceVariant: catalogMuted,
+      outline: catalogBorder,
+      outlineVariant: catalogBorder,
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: catalogBorder),
+    );
     return MaterialApp(
       title: 'NomadStay',
       debugShowCheckedModeBanner: false,
@@ -19,15 +37,52 @@ class NomadStayApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: scheme,
-        scaffoldBackgroundColor: const Color(0xFFF6F8FC),
+        scaffoldBackgroundColor: catalogSurface,
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFF6F8FC),
+          backgroundColor: catalogSurface,
+          foregroundColor: catalogGreen,
           surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          shape: Border(bottom: BorderSide(color: catalogBorder)),
+          titleTextStyle: TextStyle(
+            color: catalogInk,
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        dividerTheme: const DividerThemeData(color: catalogBorder),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: shape.copyWith(side: const BorderSide(color: catalogBorder)),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            shape: shape,
+            minimumSize: const Size(0, 52),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            shape: shape,
+            backgroundColor: const Color(0xFFE7F0EA),
+            side: const BorderSide(color: catalogBorder),
+            minimumSize: const Size(0, 50),
+          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 14,
+          ),
+          border: fieldBorder,
+          enabledBorder: fieldBorder,
+          focusedBorder: fieldBorder.copyWith(
+            borderSide: const BorderSide(color: catalogGreen, width: 2),
+          ),
         ),
       ),
       home: SearchPage(api: api),

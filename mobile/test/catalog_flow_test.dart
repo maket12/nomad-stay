@@ -132,7 +132,7 @@ void main() {
       expect(bookingKeys.last, isNot(bookingKeys.first));
       expect(find.text('new-booking'), findsOneWidget);
       expect(find.text('642 EUR'), findsOneWidget);
-      expect(find.text('Подтверждённая сумма за весь срок'), findsOneWidget);
+      expect(find.text('За весь срок'), findsOneWidget);
       expect(find.textContaining('До конца резерва'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
@@ -213,8 +213,8 @@ void main() {
   );
 
   for (final (label, outcome, status, message) in [
-    ('Оплатить', 'success', 'confirmed', 'Бронь подтверждена'),
-    ('Отменить резерв', 'failure', 'payment_failed', 'Резерв отменён'),
+    ('Имитировать оплату', 'success', 'confirmed', 'Бронь подтверждена'),
+    ('Имитировать отказ', 'failure', 'payment_failed', 'Резерв отменён'),
   ]) {
     testWidgets('demo payment sends $outcome once while waiting', (
       tester,
@@ -267,6 +267,22 @@ void main() {
       await tester.tap(reserve);
       await tester.pumpAndSettle();
 
+      final openPayment = find.text('Перейти к тестовой оплате');
+      expect(find.text('Номер зарезервирован'), findsOneWidget);
+      expect(find.text(label), findsNothing);
+      await tester.tap(openPayment);
+      await tester.pumpAndSettle();
+      expect(find.text('Тестовая оплата'), findsOneWidget);
+      expect(find.text('Номер зарезервирован'), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Номер зарезервирован'), findsOneWidget);
+      expect(bookingKeys, hasLength(1));
+      expect(payments, 0);
+
+      await tester.tap(openPayment);
+      await tester.pumpAndSettle();
       expect(find.text('К оплате сейчас'), findsOneWidget);
       expect(find.text('610 EUR'), findsOneWidget);
       final chosen = find.text(label);
@@ -276,10 +292,10 @@ void main() {
       await tester.pump();
 
       final success = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Оплатить'),
+        find.widgetWithText(FilledButton, 'Имитировать оплату'),
       );
       final failure = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Отменить резерв'),
+        find.widgetWithText(OutlinedButton, 'Имитировать отказ'),
       );
       expect(success.onPressed, isNull);
       expect(failure.onPressed, isNull);
@@ -291,8 +307,8 @@ void main() {
 
       expect(find.text(message), findsOneWidget);
       expect(find.text('booking-1'), findsOneWidget);
-      expect(find.text('Оплатить'), findsNothing);
-      expect(find.text('Отменить резерв'), findsNothing);
+      expect(find.text('Имитировать оплату'), findsNothing);
+      expect(find.text('Имитировать отказ'), findsNothing);
       expect(find.textContaining('До конца резерва'), findsNothing);
 
       if (outcome == 'failure') {
@@ -306,13 +322,10 @@ void main() {
         expect(find.text('Номер зарезервирован'), findsOneWidget);
       }
 
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
       if (confirmed) {
-        for (var i = 0; i < 2; i++) {
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-        }
+        await tester.tap(find.text('Вернуться к поиску'));
+        await tester.pumpAndSettle();
+        expect(find.text('Найти жильё'), findsOneWidget);
         final open = find.text('Открыть подтверждённую бронь');
         await tester.ensureVisible(open);
         await tester.tap(open);
@@ -321,6 +334,9 @@ void main() {
         expect(find.text('booking-1'), findsOneWidget);
         expect(bookingKeys, hasLength(2));
         expect(bookingKeys.first, bookingKeys.last);
+      } else {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
       }
     });
   }

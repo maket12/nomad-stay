@@ -65,6 +65,11 @@ class _SearchPageState extends State<SearchPage> {
 
   void _search() {
     if (!_form.currentState!.validate()) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Проверьте параметры поиска')),
+        );
       return;
     }
     if (!_dates.end.isAfter(_dates.start)) {
@@ -107,10 +112,18 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final nights = stayNights(_dates.start, _dates.end);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('NomadStay'),
+        title: Text(
+          'NomadStay',
+          style: theme.appBarTheme.titleTextStyle?.copyWith(
+            color: catalogGreen,
+          ),
+        ),
         actions: [
+          const Center(child: CatalogTag('Демоверсия')),
+          const SizedBox(width: 4),
           ValueListenableBuilder<AuthSession?>(
             valueListenable: widget.api.session,
             builder: (context, session, _) {
@@ -161,15 +174,48 @@ class _SearchPageState extends State<SearchPage> {
       body: Form(
         key: _form,
         child: CatalogBody(
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              Text(
+                '${nightCountLabel(nights)} · цены в USD',
+                style: theme.textTheme.bodySmall?.copyWith(color: catalogMuted),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _search,
+                child: const Text('Найти жильё'),
+              ),
+            ],
+          ),
           children: [
-            Text(
-              'Жильё для работы',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+            CatalogPanel(
+              color: catalogGreen,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Жильё для удалённой работы',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Найдите жильё с подходящим Wi-Fi и рабочим местом',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: catalogMint,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            const Text('Демокаталог жилья в Хошимине'),
             ValueListenableBuilder<List<ReservationAttempt>>(
               valueListenable: widget.api.activeReservations,
               builder: (context, attempts, child) => Column(
@@ -190,52 +236,56 @@ class _SearchPageState extends State<SearchPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
             TextFormField(
               controller: _city,
               decoration: const InputDecoration(
                 labelText: 'Город',
-                prefixIcon: Icon(Icons.location_on_outlined),
+                floatingLabelBehavior: FloatingLabelBehavior.always,
               ),
               textCapitalization: TextCapitalization.words,
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Укажите город'
                   : null,
             ),
-            const SizedBox(height: 16),
-            Text('Даты проживания', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 6),
-            OutlinedButton.icon(
-              onPressed: _selectDates,
-              icon: const Icon(Icons.calendar_today_outlined),
-              label: Text(
-                '${dateLabel(_dates.start)} — ${dateLabel(_dates.end)}',
-              ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _dateTile(context, 'Заезд', _dates.start)),
+                const SizedBox(width: 12),
+                Expanded(child: _dateTile(context, 'Выезд', _dates.end)),
+              ],
             ),
             if (_invalidDates)
               Text(
                 'Выберите дату выезда после даты заезда',
                 style: TextStyle(color: theme.colorScheme.error),
               ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _guests,
-              decoration: const InputDecoration(labelText: 'Гостей'),
-              keyboardType: TextInputType.number,
-              validator: (value) => (int.tryParse(value?.trim() ?? '') ?? 0) < 1
-                  ? 'Укажите хотя бы одного гостя'
-                  : null,
-            ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: TextFormField(
+                    controller: _guests,
+                    decoration: const InputDecoration(
+                      labelText: 'Гости',
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                    ),
+                    keyboardType: TextInputType.number,
+                    validator: (value) =>
+                        (int.tryParse(value?.trim() ?? '') ?? 0) < 1
+                        ? 'Укажите число гостей'
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
                     controller: _budget,
                     decoration: const InputDecoration(
-                      labelText: 'Бюджет, USD',
-                      hintText: 'За весь срок',
+                      labelText: 'Бюджет за срок, USD',
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
                     ),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
@@ -249,13 +299,26 @@ class _SearchPageState extends State<SearchPage> {
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
+              ],
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Условия для работы',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Expanded(
                   child: TextFormField(
                     controller: _wifi,
                     decoration: const InputDecoration(
                       labelText: 'Wi-Fi, Мбит/с',
                       hintText: 'От',
+                      fillColor: catalogMint,
                     ),
                     keyboardType: TextInputType.number,
                     validator: (value) {
@@ -267,23 +330,52 @@ class _SearchPageState extends State<SearchPage> {
                     },
                   ),
                 ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilterChip(
+                    label: const Text('Рабочее место'),
+                    backgroundColor: catalogMint,
+                    selectedColor: catalogMint,
+                    side: const BorderSide(color: catalogBorder),
+                    selected: _needsWorkspace,
+                    onSelected: (value) =>
+                        setState(() => _needsWorkspace = value),
+                  ),
+                ),
               ],
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Нужно рабочее место'),
-              value: _needsWorkspace,
-              onChanged: (value) => setState(() => _needsWorkspace = value),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _search,
-              icon: const Icon(Icons.search_rounded),
-              label: const Text('Найти жильё'),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _dateTile(BuildContext context, String label, DateTime date) {
+    final theme = Theme.of(context);
+    return OutlinedButton(
+      onPressed: _selectDates,
+      style: OutlinedButton.styleFrom(
+        alignment: AlignmentDirectional.centerStart,
+        backgroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(color: catalogMuted),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            shortDateLabel(date),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: catalogInk,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -87,33 +87,95 @@ class _PropertyPageState extends State<PropertyPage> {
         final property = details.property;
         final metrics = property.metrics;
         final textTheme = Theme.of(context).textTheme;
+        final muted = textTheme.bodySmall?.copyWith(color: catalogMuted);
+        final query = widget.query;
+        final nights = stayNights(query.checkIn, query.checkOut);
+        final singleRoom = details.rooms.length == 1
+            ? details.rooms.single
+            : null;
         return CatalogBody(
+          footer: singleRoom == null
+              ? null
+              : FilledButton(
+                  onPressed: () => _openReservation(singleRoom),
+                  child: const Text('Зарезервировать'),
+                ),
           children: [
-            Text(property.title, style: textTheme.headlineSmall),
-            const SizedBox(height: 6),
-            Text(
-              '${propertyTypeLabel(property.type)} · ${cityLabel(property.city)}',
-            ),
-            if (property.isDemo) const Text('Демонстрационный объект'),
-            if (details.description.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(details.description),
+            if (property.isDemo) ...[
+              const Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: CatalogTag('Демообъект'),
+              ),
+              const SizedBox(height: 14),
             ],
-            const SizedBox(height: 24),
-            Text('Условия для работы', style: textTheme.titleLarge),
-            const SizedBox(height: 10),
-            Text(wifiLabel(metrics.wifiDownloadMbps)),
-            if (metrics.lastVerifiedAt case final verified?)
-              Text('Замер от ${dateLabel(verified.toLocal())}'),
-            if (metrics.wifiSource case final source?) Text(source),
-            const SizedBox(height: 6),
-            Text(workspaceLabel(metrics.hasVerifiedWorkspace)),
-            const SizedBox(height: 24),
-            Text('Доступные номера', style: textTheme.titleLarge),
             Text(
-              '${dateLabel(widget.query.checkIn)} — ${dateLabel(widget.query.checkOut)}',
+              property.title,
+              style: textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            Text(
+              details.description.isEmpty
+                  ? '${propertyTypeLabel(property.type)} · ${cityLabel(property.city)}'
+                  : details.description,
+              style: textTheme.bodyMedium?.copyWith(color: catalogMuted),
+            ),
+            const SizedBox(height: 24),
+            CatalogPanel(
+              color: catalogMint,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    wifiLabel(metrics.wifiDownloadMbps),
+                    style: textTheme.headlineSmall?.copyWith(
+                      color: catalogGreen,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (metrics.wifiSource != null ||
+                      metrics.lastVerifiedAt != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Wrap(
+                        spacing: 4,
+                        children: [
+                          if (metrics.wifiSource case final source?)
+                            Text(source, style: muted),
+                          if (metrics.lastVerifiedAt case final verified?)
+                            Text(
+                              shortDateLabel(verified.toLocal()),
+                              style: muted,
+                            ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  Text(
+                    workspaceLabel(metrics.hasVerifiedWorkspace),
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: catalogGreen,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 34),
+            Text(
+              singleRoom == null ? 'Доступные номера' : 'Доступный номер',
+              style: textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              '${stayDateLabel(query.checkIn, query.checkOut)} · '
+              '${guestCountLabel(query.guests)}',
+              style: muted,
+            ),
+            const SizedBox(height: 14),
             if (details.rooms.isEmpty) ...[
               const Text('На выбранные даты нет доступных номеров'),
               const SizedBox(height: 12),
@@ -128,7 +190,10 @@ class _PropertyPageState extends State<PropertyPage> {
                 key: ValueKey(room.id),
                 room: room,
                 currency: widget.currency,
-                onReserve: () => _openReservation(room),
+                nights: nights,
+                onReserve: singleRoom == null
+                    ? () => _openReservation(room)
+                    : null,
               ),
           ],
         );
@@ -142,45 +207,56 @@ class _RoomCard extends StatelessWidget {
     super.key,
     required this.room,
     required this.currency,
+    required this.nights,
     required this.onReserve,
   });
 
   final RoomOffer room;
   final String currency;
-  final VoidCallback onReserve;
+  final int nights;
+  final VoidCallback? onReserve;
 
   @override
   Widget build(BuildContext context) {
     final pricing = room.pricing;
     final textTheme = Theme.of(context).textTheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CatalogPanel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(room.name, style: textTheme.titleMedium),
-            Text('Вместимость до ${room.capacity} гостей'),
-            const SizedBox(height: 12),
+            Text(
+              room.name,
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              'Вместимость до ${room.capacity} чел.',
+              style: textTheme.bodySmall?.copyWith(color: catalogMuted),
+            ),
+            const SizedBox(height: 8),
             _amount('За ночь', pricing.pricePerNight),
-            _amount('Обязательные сборы', pricing.taxesAndFeesTotal),
+            _amount('Сборы за весь срок', pricing.taxesAndFeesTotal),
             const Divider(height: 20),
             _amount(
-              'За весь срок',
+              'За ${nightCountLabel(nights)}',
               pricing.finalTotalPrice,
-              textTheme.titleMedium,
+              textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             _amount('К оплате сейчас', pricing.payableNow),
             if (pricing.payableAtProperty > 0)
               _amount('Оплата на месте', pricing.payableAtProperty),
             if (pricing.refundableDeposit > 0)
               _amount('Возвратный депозит', pricing.refundableDeposit),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: onReserve,
-              child: const Text('Зарезервировать'),
-            ),
+            if (onReserve != null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: onReserve,
+                child: const Text('Зарезервировать'),
+              ),
+            ],
           ],
         ),
       ),
@@ -191,7 +267,12 @@ class _RoomCard extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 3),
     child: Row(
       children: [
-        Expanded(child: Text(label, style: style)),
+        Expanded(
+          child: Text(
+            label,
+            style: style ?? const TextStyle(color: catalogMuted),
+          ),
+        ),
         const SizedBox(width: 12),
         Text(amountLabel(amount, currency), style: style),
       ],
